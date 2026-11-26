@@ -41,7 +41,7 @@
 | H2 | Không có số liệu độ trễ resume chính thức — độ trễ thực tế là ẩn số lớn nhất về hiệu năng | REVIEW ẩn trong `about/substrate-runtime/suspend-and-resume` | 30 | 🔄 smoke test (n nhỏ): suspend ~0,1 s; lượt sau resume ~1,6 s (ấm) nhưng 48 s ở lần đầu sau khi xoá cache node — cần lab 30 đo phân phối |
 | H3 | Mặc định không an toàn cho môi trường chung: auth `insecure`, authorizer cho phép mọi thao tác | `about/substrate-runtime/identity`, `operations/multiple-namespaces` | 50 | ⬜ |
 | H4 | kagent-tools mặc định là cluster-admin, có `shell` | `rendered/kagent.default.yaml` | 20 | ⬜ |
-| H5 | Gemini chỉ dùng được trên harness `kagent`/`byo` | `agents/agent-harness#model-provider-support` | 11, 31 | ⬜ |
+| H5 | Gemini chỉ dùng được trên harness `kagent`/`byo` | `agents/agent-harness#model-provider-support` | 11, 31 | ✅ lab 11: codex/claude báo `UnsupportedConfiguration`; đi qua endpoint tương thích OpenAI cũng không cứu được codex (Gemini không có Responses API) |
 | H6 | Sửa cấu hình không ảnh hưởng Session đang chạy (revision bất biến) | `operations/debug` | 13 | ⬜ |
 | H7 | Skills chỉ chạy với nguồn OCI ở 1.0.1 | `_assets/snippets/artifact-sources.md`, kagent#3435 | 23 | ⬜ |
 | H8 | Scheduled run có thể kẹt RUNNING khi Actor crash | REVIEW ẩn trong `agents/scheduled-runs` | 28 | ⬜ |
@@ -49,6 +49,8 @@
 | H10 | Docs site chưa theo kịp bản vá (vẫn ghim digest 1.0.0) | `_assets/versions/*`, ghcr.io | 33 | ✅ registry: `sandbox-guest:1.0.1` = `sha256:16e84a22…` ≠ digest trong docs |
 | H11 | Yêu cầu của node chưa được tài liệu hoá: gVisor cần user namespace; Talos (KSPP) tắt mặc định → agent không bao giờ Ready | log worker, `talosctl read /proc/sys/user/max_user_namespaces` | 10 | ✅ tái hiện và sửa trên homelab 2026-11-26 |
 | H12 | Phân loại issuer (in-cluster/external) dễ chọn sai trên distro không dùng `kubernetes.default.svc` | `setup/installation` | 10 | ✅ Talos: issuer `https://<ip>:6443` cần dạng in-cluster; sai → `invalid bearer token` |
+| H13 | Có tính năng được phát hành ở mức API nhưng chưa có phần xử lý | CRD `ModelProviderConfig`, PR #3752 | 11 | ✅ ModelProviderConfig: object được nhận, `status` mãi `null` |
+| H14 | Credential của model không bao giờ vào Actor | `setup/model-providers/about-model-providers#credential-injection` | 11 | ✅ Actor chỉ thấy placeholder, kể cả khi agent tự in env bằng bash |
 
 ## 5. Khi nào đánh giá lại
 

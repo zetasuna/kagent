@@ -1,0 +1,21 @@
+# ModelProviderConfig: tự khám phá model qua endpoint TƯƠNG THÍCH OPENAI của Gemini.
+# v1alpha3 chỉ nhận type OpenAI (enum liệt kê 11 provider nhưng CEL chỉ cho OpenAI).
+# Discovery gọi GET <endpoint>/models với Bearer token; mỗi model tìm thấy sinh ra một ModelConfig.
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelProviderConfig
+metadata:
+  name: lab11-gemini-openai
+  namespace: kagent
+spec:
+  type: OpenAI
+  endpoint: https://generativelanguage.googleapis.com/v1beta/openai
+  discoveryAuth:
+    secretRef:
+      name: kagent-gemini
+      key: GOOGLE_API_KEY
+  modelConfigTemplate:
+    # Credential để GỌI model (không thừa hưởng từ discoveryAuth)
+    auth:
+      secretRef:
+        name: kagent-gemini
+        key: GOOGLE_API_KEY

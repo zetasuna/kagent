@@ -1,0 +1,36 @@
+# D. Sai luc chay va harness khong hop — manifests/04-sai-luc-chay.yaml
+ModelConfig lab11-secret-khong-co: Accepted=True[Accepted] ModelConfig configuration accepted | ResolvedRefs=False[APIKeySecretNotFound] secret secret-khong-ton-tai not found
+ModelConfig lab11-model-khong-co: Accepted=True[Accepted] ModelConfig configuration accepted | ResolvedRefs=True[Resolved] All referenced secrets and config maps resolved
+Agent lab11-secret-khong-co:
+  Accepted=True [Accepted] Agent explicitly selects its template and harness
+  EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+  ResolvedRefs=False [ReferenceResolutionFailed] resolve ModelConfig "kagent/lab11-secret-khong-co": secret secret-khong-ton-tai not found
+  Compatible=False [Blocked] blocked by ResolvedRefs
+  Ready=False [Blocked] blocked by ResolvedRefs
+Agent lab11-model-khong-co:
+  Accepted=True [Accepted] Agent explicitly selects its template and harness
+  EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+  ResolvedRefs=True [Resolved] All runtime references resolved
+  Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+  Ready=True [Ready] ActorTemplate golden snapshot is ready
+Agent lab11-gemini-tren-codex:
+  Accepted=True [Accepted] Agent explicitly selects its template and harness
+  EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+  ResolvedRefs=True [Resolved] All runtime references resolved
+  Compatible=False [UnsupportedConfiguration] Codex does not support ModelConfig provider "Gemini"
+  Ready=False [Blocked] blocked by Compatible
+Agent lab11-gemini-tren-claude:
+  Accepted=True [Accepted] Agent explicitly selects its template and harness
+  EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+  ResolvedRefs=True [Resolved] All runtime references resolved
+  Compatible=False [UnsupportedConfiguration] Claude does not support ModelConfig provider "Gemini"
+  Ready=False [Blocked] blocked by Compatible
+Agent lab11-openai-compat-codex:
+  Accepted=True [Accepted] Agent explicitly selects its template and harness
+  EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+  ResolvedRefs=True [Resolved] All runtime references resolved
+  Compatible=False [UnsupportedConfiguration] Codex OpenAI requires openAI.apiFormat responses
+  Ready=False [Blocked] blocked by Compatible
+
+Hoi agent lab11-model-khong-co (Ready=True):
+  agent run failed: Error 404, Message: models/gemini-khong-ton-tai is not found for API version v1beta, or is not supported for generateContent.

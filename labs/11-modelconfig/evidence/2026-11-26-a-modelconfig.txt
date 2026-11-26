@@ -1,0 +1,17 @@
+# A. ModelConfig mac dinh (chart) va viet tay — 2026-11-26
+
+| ModelConfig | Provider | Model | Accepted |
+|---|---|---|---|
+| default-model-config | Gemini | gemini-3.5-flash-lite | True |
+| lab11-gemini-flash | Gemini | gemini-3.8-flash | True |
+
+Agent Ready: lab11-lite 4192 ms; lab11-flash 160 ms (golden snapshot dung chung?)
+
+Cung cau hoi 'In one sentence: what does a Kubernetes ReplicaSet do?':
+- lab11-lite  (gemini-3.5-flash-lite): rc=0, 8602 ms - 'A Kubernetes ReplicaSet ensures that a specified number of pod replicas are running...'
+- lab11-flash (gemini-3.8-flash), 4 lan:
+  1) rc=1, 2701 ms  - Error 503 UNAVAILABLE: This model is currently experiencing high demand.
+  2) rc=0, 107909 ms - tra loi dung
+  3) rc=1, 300062 ms - CLI: context deadline exceeded
+  4) rc=1, 4445 ms  - Error 503 UNAVAILABLE
+=> runtime KHONG tu retry loi tam thoi cua provider (503 -> task FAILED ngay)

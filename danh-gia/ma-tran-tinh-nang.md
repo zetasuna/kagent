@@ -36,13 +36,13 @@ Cập nhật dòng tương ứng mỗi khi xong một lab. Tiến độ theo lab
 
 | ID | Tính năng | Nguồn | Lab | TT | BC | Điểm | Giới hạn đã biết |
 |---|---|---|:---:|:---:|:---:|:---:|---|
-| MD-01 | ModelConfig: OpenAI, Anthropic, Bedrock, AzureOpenAI, Gemini, Mistral, Ollama, Foundry | `setup/model-providers/*`, CRD `ModelConfig` | 11 | ⬜ | 📄 | — | AnthropicVertexAI, GeminiVertexAI, SAPAICore bị **từ chối trên mọi harness** khi dùng Secret (`agents/agent-harness#model-provider-support`). ✅ lab 10: `gemini-2.5-flash` trả 404 với project mới (11/2026) — mặc định chuyển `gemini-3.5-flash-lite` |
-| MD-02 | Endpoint tương thích OpenAI: xAI, vLLM, agentgateway | `setup/model-providers/xai`, `…/byo-openai`, `…/byo-agentgateway` | 11, 44 | ⬜ | 📄 | — | |
-| MD-03 | Tuỳ chọn kết nối: TLS, `defaultHeaders`, `tokenPassthrough`, `actorJwt`, `apiFormat` | CRD `ModelConfig` (CEL) | 11 | ⬜ | 📄 | — | `codex`/`claude` từ chối `defaultHeaders`/`tls`/`tokenPassthrough`; `tokenPassthrough` cấm với Gemini |
-| MD-04 | Credential injection: API key nằm ở egress gateway, không vào Actor | `setup/model-providers/about-model-providers#credential-injection` | 11, 34 | ⬜ | 📄 | — | Bedrock phải dùng `AWS_BEARER_TOKEN_BEDROCK` (không dùng IAM key) |
-| MD-05 | ModelProviderConfig: tự khám phá model | CRD `ModelProviderConfig`, `operations/upgrade-from-0x` | 11 | ⬜ | 📄 | — | v1alpha3 chỉ nhận type `OpenAI` (mọi endpoint tương thích OpenAI) |
-| MD-06 | ModelConfig mặc định từ Helm (`providers.default`) | `charts/kagent/values.yaml` (`providers`) | 10, 11 | 🔄 | ✅ | — | Chart chỉ tạo Secret khi đặt `apiKey` trong values (key nằm trong Helm release). ✅ lab 10: `default-model-config` Gemini chạy end-to-end qua egress |
-| MD-07 | Prompt caching (Anthropic) | `setup/model-providers/anthropic#prompt-caching` | 11 | ⬜ | 📄 | — | Cần key Anthropic |
+| MD-01 | ModelConfig: OpenAI, Anthropic, Bedrock, AzureOpenAI, Gemini, Mistral, Ollama, Foundry | `setup/model-providers/*`, CRD `ModelConfig` | 11 | 🔄 | ✅ | — | AnthropicVertexAI, GeminiVertexAI, SAPAICore bị **từ chối trên mọi harness** khi dùng Secret (`agents/agent-harness#model-provider-support`). ✅ lab 10: `gemini-2.5-flash` trả 404 với project mới (11/2026) — mặc định chuyển `gemini-3.5-flash-lite`. ✅ lab 11: Gemini native chạy; `gemini-3.8-flash` lỗi 503 "high demand" 2/4 lần và runtime **không tự retry** |
+| MD-02 | Endpoint tương thích OpenAI: xAI, vLLM, agentgateway | `setup/model-providers/xai`, `…/byo-openai`, `…/byo-agentgateway` | 11, 44 | ✅ | ✅ | 4 | ✅ lab 11: Gemini qua `/v1beta/openai` (provider `OpenAI` + `baseUrl`) trả lời trên harness `kagent` |
+| MD-03 | Tuỳ chọn kết nối: TLS, `defaultHeaders`, `tokenPassthrough`, `actorJwt`, `apiFormat` | CRD `ModelConfig` (CEL) | 11 | 🔄 | ✅ | — | `codex`/`claude` từ chối `defaultHeaders`/`tls`/`tokenPassthrough`; `tokenPassthrough` cấm với Gemini. ✅ lab 11: 4 rule CEL chặn ngay lúc admission (tokenPassthrough+Gemini, khối provider sai, thiếu apiKeySecret, hai kiểu credential) |
+| MD-04 | Credential injection: API key nằm ở egress gateway, không vào Actor | `setup/model-providers/about-model-providers#credential-injection` | 11, 34 | ✅ | ✅ | 5 | Bedrock phải dùng `AWS_BEARER_TOKEN_BEDROCK` (không dùng IAM key). ✅ lab 11: Actor chỉ có `GOOGLE_API_KEY=kagent-credential-injected`; egress policy giữ tham chiếu `ate-secret://…`, không giữ giá trị |
+| MD-05 | ModelProviderConfig: tự khám phá model | CRD `ModelProviderConfig`, `operations/upgrade-from-0x` | 11 | ✅ | ❌ | 1 | v1alpha3 chỉ nhận type `OpenAI` (mọi endpoint tương thích OpenAI). ❌ lab 11: **chưa có phần xử lý** ở 1.0.1 — object được nhận nhưng `status` mãi `null`; PR #3752 (đang mở): "can't be used today" |
+| MD-06 | ModelConfig mặc định từ Helm (`providers.default`) | `charts/kagent/values.yaml` (`providers`) | 10, 11 | ✅ | ✅ | — | Chart chỉ tạo Secret khi đặt `apiKey` trong values (key nằm trong Helm release). ✅ lab 10: `default-model-config` Gemini chạy end-to-end qua egress |
+| MD-07 | Prompt caching (Anthropic) | `setup/model-providers/anthropic#prompt-caching` | 11 | ⏭️ | 📄 | — | Cần key Anthropic. Không có key Anthropic |
 | MD-08 | Chia sẻ ModelConfig giữa namespace (`allowedNamespaces`) | `setup/model-providers/about-model-providers#share-a-modelconfig-across-namespaces` | 51 | ⬜ | 📄 | — | |
 
 ## 3. Định nghĩa agent (AG)
@@ -56,7 +56,7 @@ Cập nhật dòng tương ứng mỗi khi xong một lab. Tiến độ theo lab
 | AG-05 | System prompt: inline, ConfigMap, template hoá | `agents/system-prompts` | 13 | ⬜ | 📄 | — | |
 | AG-06 | Revision bất biến: Session ghim revision lúc tạo | `about/core-concepts`, `operations/debug#an-edit-to-an-agenttemplate-has-no-effect` | 13, 14 | ⬜ | 📄 | — | Sửa template, `ttlDays`… chỉ áp dụng cho Session tạo **sau** đó |
 | AG-07 | Biến môi trường trên Actor | `agents/agent-harness#environment-variables-on-an-actor` | 12 | ⬜ | 📄 | — | |
-| AG-08 | Kiểm tra agent chạy được (`Compatible`) | `agents/agent-harness#check-that-an-agent-can-run` | 12, 31 | ⬜ | 📄 | — | Provider không hợp harness → `Compatible=False`, reason `UnsupportedConfiguration` |
+| AG-08 | Kiểm tra agent chạy được (`Compatible`) | `agents/agent-harness#check-that-an-agent-can-run` | 12, 31 | ✅ | ✅ | — | Provider không hợp harness → `Compatible=False`, reason `UnsupportedConfiguration`. ✅ lab 11: Gemini trên codex/claude → `Compatible=False [UnsupportedConfiguration]`; codex thiếu `apiFormat` cũng bị chặn; Secret thiếu → `ResolvedRefs=False`; **tên model sai không bị phát hiện** tới khi gọi |
 
 ## 4. Session (SE)
 
@@ -80,7 +80,7 @@ Cập nhật dòng tương ứng mỗi khi xong một lab. Tiến độ theo lab
 | RT-07 | Hành vi khi mất pod/node | `operations/operational-considerations#node-operations` | 54 | ⬜ | 📄 | — | Xoá pod worker thì an toàn (drain ≤ 30 phút); node spot/preemptible bị thu hồi và scale-down WorkerPool làm crash/kẹt Session |
 | RT-08 | Runtime defaults: CPU/RAM mỗi runtime, built-in tools | `charts/kagent/values.yaml` (`config.runtimeDefaults`) | 12, 20 | ⬜ | 📄 | — | Mặc định 1 CPU / 1 GiB mỗi runtime |
 | RT-09 | Harness `claude` (Claude Code) | `agents/agent-harness#tool-and-skill-support` | 31 | ⬜ | 📄 | — | Chỉ Anthropic/Bedrock; **bỏ qua chọn tool một phần** (agent thấy mọi tool của server); subagent không mang tool |
-| RT-10 | Harness `codex` | `agents/agent-harness#model-provider-support` | 31 | ⬜ | 📄 | — | Chỉ OpenAI (`apiFormat: responses`) hoặc Bedrock `gpt-*`; MCP phải `STREAMABLE_HTTP` |
+| RT-10 | Harness `codex` | `agents/agent-harness#model-provider-support` | 31 | 🔄 | ✅ | — | Chỉ OpenAI (`apiFormat: responses`) hoặc Bedrock `gpt-*`; MCP phải `STREAMABLE_HTTP`. ✅ lab 11: golden snapshot của codex dựng được (0,16 s); gọi provider không có Responses API → 404 |
 | RT-11 | Harness `byo` (image tự viết) | `agents/bring-your-own-agent`, `examples/a2a-byo` | 32 | ⬜ | 📄 | — | A2A gRPC cố định `127.0.0.1:80`; adapter LangGraph/CrewAI/OpenAI **không đạt** contract; helper Python không đọc skills; không có memory; không structured output |
 
 ## 6. Tool & năng lực agent (TL)
@@ -117,7 +117,7 @@ Cập nhật dòng tương ứng mỗi khi xong một lab. Tiến độ theo lab
 
 | ID | Tính năng | Nguồn | Lab | TT | BC | Điểm | Giới hạn đã biết |
 |---|---|---|:---:|:---:|:---:|:---:|---|
-| EG-01 | Egress default-deny qua gateway; policy tự suy ra từ AgentTemplate | `about/substrate-runtime/networking-and-egress` | 34 | ⬜ | 📄 | — | |
+| EG-01 | Egress default-deny qua gateway; policy tự suy ra từ AgentTemplate | `about/substrate-runtime/networking-and-egress` | 34 | 🔄 | ✅ | — | ✅ lab 11: egress policy của Actor chỉ có 2 đích (controller + host của model) |
 | EG-02 | EgressPolicy: cấp thêm đích | `agents/egress-policies` | 34 | ⬜ | 📄 | — | Origin **không được là IP**; wildcard chỉ thay nhãn trái cùng; 16 policy/agent, 64 đích/policy, 256 rule/Actor |
 | EG-03 | Inject credential vào request đi ra | `agents/egress-policies#inject-a-credential` | 34 | ⬜ | 📄 | — | ≤ 16 header credential mỗi origin |
 | EG-04 | Quản lý EgressPolicy trên UI | `agents/egress-policies#manage-policies-in-the-ui` | 34, 40 | ⬜ | 📄 | — | |

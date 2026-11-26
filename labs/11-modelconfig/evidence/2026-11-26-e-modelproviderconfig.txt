@@ -1,0 +1,22 @@
+# E. ModelProviderConfig va endpoint tuong thich OpenAI — 2026-11-26
+
+## type: Gemini (kubectl apply --dry-run=server)
+The ModelProviderConfig "lab11-type-gemini" is invalid: spec.type: Invalid value: "Gemini": only OpenAI-compatible discovery is supported
+
+## type: OpenAI -> endpoint Gemini (manifests/05-modelproviderconfig.yaml)
+tao luc 2026-11-26T09:13:51Z; doc lai luc 2026-11-26T09:19:25Z: status=null (khong condition, khong modelCount, controller khong log gi)
+
+## Nguyen nhan (GitHub kagent-dev/kagent)
+- #3423 'controller/models: discover models through ModelProviderConfig' - closed, khong merge
+- #3752 'feat(models): list models from ModelProviderConfig endpoints' - OPEN; mo ta: "A ModelProviderConfig can't be used today. Nothing sets its Ready condition, so ListConfiguredProviders is always empty, and ListProviderModels has no refresher behind it."
+- #3494 (merged 2026-11-02, breaking): doi hop dong API, bo model inventory khoi status
+
+## Endpoint OpenAI-compatible cua Gemini (goi thang)
+- GET  /v1beta/openai/models            -> 65 model
+- POST /v1beta/openai/chat/completions  -> 200 'pong' (2.1 s)
+- POST /v1beta/openai/responses         -> 404 (khong co Responses API)
+
+## ModelConfig provider OpenAI + baseUrl Gemini (manifests/06-openai-compat.yaml)
+- lab11-openai-compat (harness kagent): Ready 4486 ms; tra loi 'pong' 2088 ms
+- lab11-openai-compat-codex (khong apiFormat): Compatible=False [UnsupportedConfiguration] Codex OpenAI requires openAI.apiFormat responses
+- lab11-openai-responses-codex (apiFormat responses): Ready 161 ms; khi hoi: Codex execution failed: unexpected status 404 Not Found ... /v1beta/openai/responses

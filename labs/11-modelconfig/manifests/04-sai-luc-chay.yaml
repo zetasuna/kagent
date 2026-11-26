@@ -1,0 +1,80 @@
+# Hợp lệ về cú pháp (API server nhận) nhưng sai về nội dung — xem lỗi hiện ra ở bước nào.
+---
+# 5. Secret không tồn tại
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab11-secret-khong-co
+  namespace: kagent
+spec:
+  provider: Gemini
+  model: gemini-3.5-flash-lite
+  apiKeySecret: secret-khong-ton-tai
+  apiKeySecretKey: GOOGLE_API_KEY
+---
+# 6. Tên model không tồn tại
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab11-model-khong-co
+  namespace: kagent
+spec:
+  provider: Gemini
+  model: gemini-khong-ton-tai
+  apiKeySecret: kagent-gemini
+  apiKeySecretKey: GOOGLE_API_KEY
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab11-secret-khong-co
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Lab 11 - ModelConfig tro Secret khong ton tai
+      modelConfig:
+        name: lab11-secret-khong-co
+      systemPrompt: You are a concise assistant.
+  harnessRef:
+    name: kagent-default
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab11-model-khong-co
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Lab 11 - ModelConfig co ten model sai
+      modelConfig:
+        name: lab11-model-khong-co
+      systemPrompt: You are a concise assistant.
+  harnessRef:
+    name: kagent-default
+---
+# 7, 8. Gemini tren harness khong ho tro (codex chi OpenAI/Bedrock, claude chi Anthropic/Bedrock)
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab11-gemini-tren-codex
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab11-lite
+  harnessRef:
+    name: codex-default
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab11-gemini-tren-claude
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab11-lite
+  harnessRef:
+    name: claude-default

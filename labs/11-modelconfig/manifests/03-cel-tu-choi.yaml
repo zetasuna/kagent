@@ -1,0 +1,51 @@
+# Các ModelConfig SAI có chủ đích — thử bằng: kubectl apply --dry-run=server -f <file>
+# Mỗi document phải bị API server từ chối bởi một rule CEL khác nhau (xem crds/kagent/ModelConfig.yaml).
+---
+# 1. tokenPassthrough bị cấm với Gemini
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab11-sai-tokenpassthrough
+  namespace: kagent
+spec:
+  provider: Gemini
+  model: gemini-3.5-flash-lite
+  tokenPassthrough: true
+---
+# 2. Khối cấu hình của provider khác (openAI) trong khi provider là Gemini
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab11-sai-provider-block
+  namespace: kagent
+spec:
+  provider: Gemini
+  model: gemini-3.5-flash-lite
+  apiKeySecret: kagent-gemini
+  apiKeySecretKey: GOOGLE_API_KEY
+  openAI:
+    baseUrl: https://example.com/v1
+---
+# 3. Có apiKeySecretKey mà thiếu apiKeySecret
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab11-sai-thieu-secret
+  namespace: kagent
+spec:
+  provider: Gemini
+  model: gemini-3.5-flash-lite
+  apiKeySecretKey: GOOGLE_API_KEY
+---
+# 4. Khai báo cả apiKeySecret lẫn tokenPassthrough (tối đa một kiểu credential)
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab11-sai-hai-credential
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: gpt-4.1-mini
+  apiKeySecret: kagent-openai
+  apiKeySecretKey: OPENAI_API_KEY
+  tokenPassthrough: true

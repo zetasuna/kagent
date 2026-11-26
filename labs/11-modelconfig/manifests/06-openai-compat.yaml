@@ -1,0 +1,74 @@
+# Gemini qua endpoint TƯƠNG THÍCH OPENAI: provider OpenAI + baseUrl.
+# Gateway chèn key vào header `authorization: Bearer` (kiểu OpenAI) thay vì `x-goog-api-key`.
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab11-gemini-qua-openai
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: gemini-3.5-flash-lite
+  apiKeySecret: kagent-gemini
+  apiKeySecretKey: GOOGLE_API_KEY
+  openAI:
+    baseUrl: https://generativelanguage.googleapis.com/v1beta/openai
+---
+# Như trên nhưng dùng Responses API — codex bắt buộc; Gemini không có /responses (404)
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab11-gemini-qua-openai-responses
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: gemini-3.5-flash-lite
+  apiKeySecret: kagent-gemini
+  apiKeySecretKey: GOOGLE_API_KEY
+  openAI:
+    baseUrl: https://generativelanguage.googleapis.com/v1beta/openai
+    apiFormat: responses
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab11-openai-compat
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Lab 11 - Gemini qua endpoint tuong thich OpenAI (harness kagent)
+      modelConfig:
+        name: lab11-gemini-qua-openai
+      systemPrompt: You are a concise assistant.
+  harnessRef:
+    name: kagent-default
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab11-openai-compat-codex
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Lab 11 - codex voi provider OpenAI nhung khong dat apiFormat
+      modelConfig:
+        name: lab11-gemini-qua-openai
+      systemPrompt: You are a concise assistant.
+  harnessRef:
+    name: codex-default
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab11-openai-responses-codex
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Lab 11 - codex voi apiFormat responses tro Gemini
+      modelConfig:
+        name: lab11-gemini-qua-openai-responses
+      systemPrompt: You are a concise assistant.
+  harnessRef:
+    name: codex-default

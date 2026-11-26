@@ -2,6 +2,17 @@
 
 > Mới nhất ở trên cùng. Mỗi buổi: đã làm gì · thấy gì · câu hỏi mở · việc tiếp theo.
 
+## 2026-11-26 (buổi 4) — lab 11: ModelConfig và ModelProviderConfig
+- **Đã làm:** cài lại (86 s, không phải sửa script), 5 thí nghiệm A–E, ghi lab 11 + evidence, dọn tài nguyên.
+- **Thấy gì:**
+  - Credential injection đúng như docs: Actor chỉ có placeholder `kagent-credential-injected`, egress policy giữ
+    tham chiếu `ate-secret://…`; agent tự in env bằng bash cũng không thấy key.
+  - **ModelProviderConfig chưa chạy ở 1.0.1** (status `null`; PR #3752 đang mở: "can't be used today").
+  - Tên model sai không bị phát hiện tới khi gọi; lỗi 503 của provider không được retry.
+  - Gemini qua endpoint tương thích OpenAI chạy trên harness `kagent`; codex vẫn không dùng được (thiếu `/responses`).
+- **Câu hỏi mở:** golden snapshot dùng chung giữa agent? agentgateway dịch Responses API? xung đột credential khi memory dùng Gemini?
+- **Tiếp theo:** lab 12 (agent đầu tiên).
+
 ## 2026-11-26 (buổi 3) — chạy thật setup → verify → cleanup đến khi chuẩn
 - **Đã làm:** lặp cài/kiểm tra/gỡ trên homelab, sửa 3 script sau mỗi vòng; vòng xác nhận cuối không phải sửa
   (checksum script không đổi): cài 105 s, chạy lại 54 s, verify + smoke 91 OK / 0 FAIL, gỡ 54 s, quét sót sạch.

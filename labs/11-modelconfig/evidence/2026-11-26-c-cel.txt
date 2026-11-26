@@ -1,0 +1,5 @@
+# C. Rang buoc CEL — kubectl apply --dry-run=server -f manifests/03-cel-tu-choi.yaml
+[lab11-sai-tokenpassthrough] The ModelConfig "lab11-sai-tokenpassthrough" is invalid: spec: Invalid value: tokenPassthrough must be false if provider is Gemini;GeminiVertexAI;AnthropicVertexAI
+[lab11-sai-provider-block] The ModelConfig "lab11-sai-provider-block" is invalid: spec: Invalid value: provider.openAI must be nil if the provider is not OpenAI
+[lab11-sai-thieu-secret] The ModelConfig "lab11-sai-thieu-secret" is invalid: spec: Invalid value: apiKeySecret must be set if apiKeySecretKey is set
+[lab11-sai-hai-credential] The ModelConfig "lab11-sai-hai-credential" is invalid: spec: Invalid value: at most one of the fields in [actorJwt apiKeySecret tokenPassthrough] may be set

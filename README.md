@@ -162,7 +162,7 @@ Trạng thái: ⬜ chưa làm · 🔄 đang làm · ✅ xong · ⏭️ bỏ qua 
 | Tài liệu | Nội dung | TT |
 |---|---|:---:|
 | [Tiêu chí](danh-gia/tieu-chi.md) | Mức bằng chứng, thang điểm, 9 tiêu chí, trọng số | ✅ |
-| [Ma trận tính năng](danh-gia/ma-tran-tinh-nang.md) | 94 tính năng; 8 dòng đã ✅ từ lab 10, còn lại 📄 | 🔄 |
+| [Ma trận tính năng](danh-gia/ma-tran-tinh-nang.md) | 94 tính năng; 16 dòng đã kiểm chứng (lab 10, 11), còn lại 📄 | 🔄 |
 | [Use cases](danh-gia/use-cases/) | 6 tình huống, có đánh giá sơ bộ 📄 | 🔄 |
 | [So sánh giải pháp](danh-gia/so-sanh-giai-phap.md) | kagent và các phương án khác | ⬜ |
 | [Kết luận](danh-gia/ket-luan.md) | Tổng hợp cuối cùng | ⬜ |
@@ -174,7 +174,7 @@ Trạng thái: ⬜ chưa làm · 🔄 đang làm · ✅ xong · ⏭️ bỏ qua 
 | # | Lab | Tính năng | TT |
 |---|---|---|:---:|
 | 10 | [Cài đặt: Helm và CLI](labs/10-cai-dat-helm-vs-cli/) | IN-01, IN-02, IN-03, IN-08, AG-02, MD-06 | 🔄 |
-| 11 | [ModelConfig và ModelProviderConfig](labs/11-modelconfig/) | MD-01, MD-02, MD-03, MD-04, MD-05, MD-06, MD-07, AG-08 | ⬜ |
+| 11 | [ModelConfig và ModelProviderConfig](labs/11-modelconfig/) | MD-01, MD-02, MD-03, MD-04, MD-05, MD-06, MD-07, AG-08 | ✅ |
 | 12 | [Agent đầu tiên](labs/12-agent-dau-tien/) | AG-01, AG-02, AG-03, AG-04, AG-07, AG-08, RT-08 | ⬜ |
 | 13 | [System prompt và AgentTemplate](labs/13-prompt-va-template/) | AG-03, AG-05, AG-06 | ⬜ |
 | 14 | [Vòng đời Session](labs/14-vong-doi-session/) | SE-01, SE-02, SE-03, AG-06 | ⬜ |

@@ -79,6 +79,25 @@ kubectl -n kagent describe workerpool kagent-default
   script) hoặc `gemini-3.8-flash`: `GEMINI_MODEL=... ./scripts/kagent-setup.sh`, rồi tạo Session mới
   (Session cũ ghim revision cũ).
 
+### Lượt hỏi thất bại ngay: `Error 503 … currently experiencing high demand` (✅ lab 11)
+- **Nguyên nhân:** provider quá tải tạm thời (gặp với `gemini-3.8-flash`); runtime **không tự retry** — task `FAILED` ngay.
+- **Cách sửa:** gửi lại từ client (CLI/A2A); hoặc dùng model ít tải hơn (`gemini-3.5-flash-lite`). Với lịch chạy tự
+  động (scheduled runs) cần tính tới việc một lần lỗi tạm thời là mất lượt chạy.
+
+### Agent `Ready=True` nhưng mọi lượt hỏi lỗi `404 … models/<tên> is not found` (✅ lab 11)
+- **Nguyên nhân:** kagent không kiểm tra tên model trong ModelConfig — lỗi chỉ lộ ra khi gọi provider.
+- **Cách sửa:** sửa `spec.model` (xem danh sách: `GET https://generativelanguage.googleapis.com/v1beta/models`), tạo Session mới.
+
+### ModelProviderConfig không có condition, `MODELS` trống (✅ lab 11)
+- **Nguyên nhân:** kagent 1.0.1 **chưa có phần xử lý** ModelProviderConfig (CRD có, reconciler chưa) — PR #3752 đang mở.
+- **Cách sửa:** chưa có; tạo ModelConfig bằng tay. Đánh giá lại khi lên bản có #3752.
+
+### Agent harness `codex` lỗi `unexpected status 404 Not Found … /responses` (✅ lab 11)
+- **Nguyên nhân:** codex chỉ nói Responses API (`openAI.apiFormat: responses`); endpoint tương thích OpenAI của
+  Gemini không có `/responses`.
+- **Cách sửa:** dùng provider có Responses API (OpenAI, Azure…) hoặc gateway dịch được; harness `kagent` thì dùng
+  `/chat/completions` bình thường.
+
 ### Sửa AgentTemplate nhưng agent vẫn trả lời như cũ (📄)
 - **Nguyên nhân:** Session ghim revision lúc tạo
 - **Cách sửa:** tạo Session mới — `operations/debug#an-edit-to-an-agenttemplate-has-no-effect`
