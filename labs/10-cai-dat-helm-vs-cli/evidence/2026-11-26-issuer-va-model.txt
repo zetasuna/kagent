@@ -1,0 +1,18 @@
+# Issuer sai loai -> kubectl ate bi tu choi (verify truoc khi sua)
+== 16. kubectl-ate va xac thuc Substrate API (chi doc)
+  [OK]   kubectl-ate: /home/nam/kagent/.runs/bin/kubectl-ate
+  [FAIL] Substrate API tu choi token ServiceAccount (invalid bearer token) - kiem tra loai issuer:
+        kubectl -n ate-system get cm ate-api-authentication -o yaml ; chay lai setup voi ISSUER_TYPE=in-cluster|external
+
+== Tom tat
+
+# Model gemini-2.5-flash bi ngung (smoke test)
+== 17. Smoke test: agent that tra loi qua model (SMOKE=true)
+  [OK]   Agent verify-smoke Ready sau 18930 ms (Harness kagent-default + default-model-config)
+  [OK]   Session 01a2161c-28e8-7e6f-85de-844484d8b324 READY sau 104 ms
+  [FAIL] Luot 1: tra loi khong dung 'agent run failed: Error 404, Message: This model models/gemini-2.5-flash is no l' Error: session task 01a2161c-2a59-73d8-ad45-490fafe26c85 ended in TASK_STATE_FAILED
+  [FAIL] Luot 2: tra loi khong dung 'agent run failed: Error 404, Message: This model models/gemini-2.5-flash is no l' Error: session task 01a2161c-2e32-78ba-8b1d-6bd0dfb8432e ended in TASK_STATE_FAILED
+  [WARN] Khong xoa duoc Session 01a2161c-28e8-7e6f-85de-844484d8b324 (xoa tay: kagent agent session delete 01a2161c-28e8-7e6f-85de-844484d8b324 --force)
+  [OK]   Da xoa Session, Agent va AgentTemplate verify-smoke
+
+== Tom tat

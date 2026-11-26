@@ -1,0 +1,100 @@
+# Troubleshooting
+
+> Tích luỹ dần. Mỗi mục theo khung: **Triệu chứng → Nguyên nhân → Cách sửa → Nguồn** (lab / issue / docs).
+> Mục chỉ lấy từ docs (chưa gặp thật) ghi 📄; gặp thật trên homelab thì ghi lab và đổi thành ✅.
+
+## Lệnh chẩn đoán hay dùng
+
+```bash
+./scripts/kagent-verify.sh
+kubectl -n kagent logs -l app.kubernetes.io/component=controller --tail=200
+kubectl -n kagent get events --sort-by=.lastTimestamp | tail -20
+kubectl -n kagent get agents,harnesses -o wide
+kubectl -n kagent describe agent <ten-agent>          # đọc 4 condition: Accepted/ResolvedRefs/Compatible/Ready
+kubectl -n ate-system get pods
+kubectl -n kagent describe workerpool kagent-default
+```
+
+## Cài đặt
+
+### Controller báo `dial ate-api ... context deadline exceeded`
+- **Nguyên nhân:** namespace `kagent` thiếu nhãn `ate.dev/api-access=true`
+- **Cách sửa:** `kubectl label ns kagent ate.dev/api-access=true --overwrite` rồi restart controller
+- **Nguồn:** `setup/installation`
+
+### Pod atelet / worker gVisor không tạo được
+- **Nguyên nhân:** PodSecurity `baseline` chặn hostPath / capability
+- **Cách sửa:** gán `pod-security.kubernetes.io/enforce=privileged` cho namespace rồi rollout restart
+- **Nguồn:** ❓ docs không nhắc — script luôn gán sẵn nên chưa tái hiện lỗi; xác nhận ở lab 10
+
+### `kubectl ate get actors` → `Unauthenticated desc = invalid bearer token` (✅ lab 10, 2026-11-26)
+- **Triệu chứng:** controller kagent vẫn chạy bình thường (dùng mTLS SPIFFE), nhưng mọi client dùng token
+  ServiceAccount (`kubectl ate`, `ate-system/ate-client`) bị Substrate API từ chối.
+- **Nguyên nhân:** ConfigMap `ate-system/ate-api-authentication` dùng dạng issuer *external* trong khi issuer của
+  cluster là *in-cluster*. Talos quảng bá issuer `https://<ip-control-plane>:6443` — không phải
+  `kubernetes.default.svc` nhưng vẫn là in-cluster (chứng chỉ tự ký, client công khai không đọc được discovery).
+- **Cách sửa:** dùng dạng in-cluster (có `certificateAuthorityFile` + `discoveryTokenFile`) rồi restart
+  `ate-api-server`. Script setup giờ tự nhận diện bằng cách thử tải discovery qua TLS công khai và tự restart khi
+  cấu hình đổi; ép tay: `ISSUER_TYPE=in-cluster ./scripts/kagent-setup.sh`.
+- **Nguồn:** `setup/installation` (bước "Determine whether the issuer… internal or external")
+
+### Còn ClusterTrustBundle `*.ate.dev` sau khi gỡ (✅ lab 10)
+- **Nguyên nhân:** podcert controller tạo ClusterTrustBundle cho các signer của Substrate, không có ownerReference
+  nên xoá namespace/Helm release không dọn. Để lại thì lần cài sau có thể tin nhầm CA cũ.
+- **Cách sửa:** `scripts/kagent-cleanup.sh` giờ xoá các bundle có `signerName` thuộc `*.ate.dev` (sau khi gỡ
+  podcert controller), không đụng bundle hệ thống `kubernetes.io/...`.
+
+## Node / Runtime
+
+### Agent kẹt `Ready=False (ActorTemplateRetrying)`: `golden build failed (GoldenActorCrashed)` (✅ lab 10)
+- **Triệu chứng:** Accepted/ResolvedRefs/Compatible đều True; log worker
+  (`kubectl -n kagent logs -l ate.dev/worker-pool=kagent-default --all-containers`) có
+  `fork/exec .../gvisor-sentry-prewarmer: no space left on device`.
+- **Nguyên nhân:** gVisor tạo **user namespace** cho mỗi sandbox, nhưng node đặt `user.max_user_namespaces=0`
+  (mặc định cứng hoá của **Talos**). `ENOSPC` ở đây là "hết hạn mức namespace", không phải đầy đĩa.
+  Docs kagent 1.0.1 **không nhắc** điều kiện này.
+- **Cách sửa (Talos, không reboot):**
+  `talosctl -n <ip-worker-1>,<ip-worker-2> patch machineconfig --patch @scripts/talos/userns-patch.yaml --mode=no-reboot`
+  rồi kiểm tra `talosctl -n <ip-worker> read /proc/sys/user/max_user_namespaces` (mong đợi `11255`).
+  Distro khác: `sysctl -w user.max_user_namespaces=11255` và lưu vào `/etc/sysctl.d/`.
+- **Đánh đổi:** bật user namespace làm tăng bề mặt tấn công của kernel — xem [05 — Bảo mật](05-bao-mat.md).
+- **Phòng ngừa:** setup kiểm tra sysctl này trên mọi node trước khi cài (bỏ qua: `SKIP_USERNS_CHECK=true`);
+  verify tự chỉ ra nguyên nhân khi thấy `GoldenActorCrashed`.
+
+### Dữ liệu `/var/lib/ate` còn lại trên node sau khi gỡ (✅ lab 10)
+- **Nguyên nhân:** atelet ghi cache image/asset gVisor và snapshot cục bộ qua hostPath; Helm không xoá (~480 MB/node).
+- **Cách sửa:** `PURGE_NODE_DATA=true ./scripts/kagent-cleanup.sh -y` (pod privileged tạm, chỉ mount `/var/lib/ate`).
+  Mặc định giữ lại để lần cài sau nhanh hơn.
+
+## Agent / Model
+
+### Agent `Compatible=False`, reason `UnsupportedConfiguration` (📄)
+- **Nguyên nhân:** ModelConfig dùng provider mà harness không hỗ trợ (ví dụ Gemini trên `claude`/`codex`)
+- **Cách sửa:** đổi harness hoặc provider — bảng ở `agents/agent-harness#model-provider-support`
+
+### Agent trả lời `Error 404 … models/gemini-2.5-flash is no longer available to new users` (✅ lab 10)
+- **Nguyên nhân:** Google ngừng cấp `gemini-2.5-flash` cho project mới (11/2026); model vẫn hiện trong danh sách
+  `models` nhưng `generateContent` trả 404. Lỗi đến từ provider — chứng tỏ egress + chèn key đã chạy đúng.
+- **Cách sửa:** dùng model còn cấp, ví dụ `gemini-3.5-flash-lite` (mặc định của chart 1.0.1, là mặc định mới của
+  script) hoặc `gemini-3.8-flash`: `GEMINI_MODEL=... ./scripts/kagent-setup.sh`, rồi tạo Session mới
+  (Session cũ ghim revision cũ).
+
+### Sửa AgentTemplate nhưng agent vẫn trả lời như cũ (📄)
+- **Nguyên nhân:** Session ghim revision lúc tạo
+- **Cách sửa:** tạo Session mới — `operations/debug#an-edit-to-an-agenttemplate-has-no-effect`
+
+## MCP / Tools / Skills
+
+### Agent gắn skill nguồn `git`/`bucket.s3` không Ready, `GoldenActorCrashed` (📄)
+- **Nguyên nhân:** Actor dựng golden snapshot không có egress policy nên bị chặn tải nguồn (kagent#3435 chưa merge ở 1.0.1)
+- **Cách sửa:** dùng nguồn `oci` pin digest — `_assets/snippets/artifact-sources.md`
+
+## Sandbox
+
+### SandboxTemplate không bao giờ Ready (📄)
+- **Nguyên nhân:** chưa đặt `config.sandboxes.guestImage`
+- **Cách sửa:** đặt guest image pin digest **đúng release** — `sandboxes/templates`
+
+## Egress
+
+## Substrate

@@ -1,0 +1,22 @@
+# Patch machine config Talos: bật user namespace cho gVisor của Agent Substrate.
+#
+# Vì sao: gVisor (runsc) tạo user namespace cho mỗi sandbox. Talos mặc định đặt
+# user.max_user_namespaces=0 (cứng hoá theo KSPP) → golden actor crash với
+#   "fork/exec .../gvisor-sentry-prewarmer: no space left on device"
+# và Agent kẹt Ready=False (GoldenActorCrashed). Docs kagent 1.0.1 không nhắc điều kiện này.
+#
+# Áp dụng cho các node WORKER (nơi WorkerPool chạy Actor), không cần reboot:
+#   talosctl -n <ip-worker-1>,<ip-worker-2> patch machineconfig --patch @scripts/talos/userns-patch.yaml --mode=no-reboot
+# Kiểm tra:
+#   talosctl -n <ip-worker> read /proc/sys/user/max_user_namespaces     # mong đợi 11255
+#
+# Hoàn tác (tắt lại user namespace):
+#   talosctl -n <ip-worker> patch machineconfig --mode=no-reboot \
+#     --patch '[{"op": "remove", "path": "/machine/sysctls/user.max_user_namespaces"}]'
+#   (rồi đặt lại runtime: sysctl về 0 chỉ có hiệu lực khi node khởi động lại hoặc set giá trị 0 tường minh)
+#
+# Đánh đổi: user namespace làm tăng bề mặt tấn công của kernel (nhiều lỗ hổng leo thang đặc quyền
+# đi qua đây) — chấp nhận được cho homelab học tập, cần cân nhắc cho production.
+machine:
+  sysctls:
+    user.max_user_namespaces: "11255"

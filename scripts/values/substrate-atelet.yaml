@@ -1,0 +1,19 @@
+# Helm values cho chart substrate-atelet — dùng bởi scripts/kagent-setup.sh.
+# atelet chạy trên mỗi node (DaemonSet), cần hostPath → namespace ate-system phải PodSecurity privileged.
+#
+# Placeholder được script thay: ATE_NS
+# Values mặc định của chart: upstream/1.0.1/charts/substrate-atelet/values.yaml
+
+# Tính năng preview của Substrate (phải giống với chart substrate)
+preview:
+  - PerTemplateSnapshotLocation
+  - GoldenEgressPolicy
+
+# Object store lưu snapshot: rustfs local đi kèm chart substrate (S3-tương-thích, KHÔNG phải AWS).
+# Thông tin đăng nhập mặc định rustfsadmin/rustfsadmin chỉ dùng nội bộ cluster.
+objectStore:
+  backend: s3
+  endpoint: http://rustfs.${ATE_NS}.svc:9000
+  region: us-east-1
+  pathStyle: true
+  credentialsSecret: kagent-rustfs-credentials

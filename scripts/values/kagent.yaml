@@ -1,0 +1,57 @@
+# Helm values cho chart kagent — dùng bởi scripts/kagent-setup.sh.
+#
+# Placeholder dạng $-ngoặc-nhọn được script thay bằng biến shell trước khi gọi helm:
+#   SUBSTRATE_VERSION, PROVIDER, GEMINI_MODEL, VECTOR_ENABLED, SANDBOX_GUEST_IMAGE
+# Values mặc định đầy đủ của chart: upstream/1.0.1/charts/kagent/values.yaml
+
+controller:
+  # Mount chứng chỉ PodIdentity/ServiceDNS xoay vòng của Substrate (bắt buộc với Substrate)
+  substrateClientCertificate:
+    enabled: true
+
+# WorkerPool mặc định (gVisor) — capacity chung, không thuộc agent nào
+substrateWorkerPool:
+  create: true
+  workerImage: "ghcr.io/kagent-dev/substrate/ateworker-gvisor:v${SUBSTRATE_VERSION}"
+
+# Harness dựng sẵn: kagent-default, codex-default, claude-default (chart >= 1.0.1; Helm mặc định tắt)
+harnesses:
+  enabled: true
+
+# ModelConfig mặc định (default-model-config). Secret API key do script tự tạo,
+# KHÔNG đặt providers.<provider>.apiKey ở đây (key sẽ nằm trong Helm release).
+providers:
+  default: ${PROVIDER}
+  gemini:
+    model: "${GEMINI_MODEL}"
+
+config:
+  server:
+    # Cần cho grpcurl (scheduled runs, Sandbox API, MemoryService, CheckpointService)
+    grpcReflection: true
+  database:
+    # Memory dài hạn: cần extension vector trong schema `extensions` (script tạo).
+    # Script tự hạ về false nếu không tạo được extension.
+    vectorEnabled: ${VECTOR_ENABLED}
+  sandboxes:
+    # Guest image pin digest đúng release; script tự tra trên ghcr.io theo KAGENT_VERSION.
+    # Rỗng = SandboxTemplate không bao giờ Ready.
+    guestImage: "${SANDBOX_GUEST_IMAGE}"
+
+# ---------------------------------------------------------------------------
+# Cứng hoá — để TẮT trên homelab để lab 20/50 khám phá hành vi mặc định.
+# Bật khi dùng thật (xem docs/05-bao-mat.md):
+#
+# kagent-tools:
+#   tools:
+#     args: ["--read-only"]      # bỏ các tool ghi lúc đăng ký
+#   rbac:
+#     readOnly: true             # ClusterRole get/list/watch thay cho cluster-admin
+#
+# config:
+#   sessions:
+#     shareMaxTtl: 86400s        # share hết hạn sau tối đa 1 ngày (mặc định 0s = không hết hạn)
+#   runtimeDefaults:
+#     builtinTools:
+#       disableAskUser: true     # agent chạy tự động không bị kẹt chờ người trả lời
+# ---------------------------------------------------------------------------

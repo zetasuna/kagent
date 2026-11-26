@@ -1,0 +1,68 @@
+# Lab NN — Tên lab
+
+> Trạng thái: ⬜ chưa làm · Ngày: YYYY-MM-DD · Phiên bản: kagent 1.0.1 / Substrate 1.0.1 · Harness: `kagent` · Model: Gemini
+
+## Mục tiêu
+- Câu hỏi cụ thể mà lab phải trả lời được
+
+## Tính năng được phủ
+ID trong [`danh-gia/ma-tran-tinh-nang.md`](../../danh-gia/ma-tran-tinh-nang.md): `XX-01`, `XX-02`
+
+## Nhận định cần kiểm chứng
+Lấy từ ma trận/use case. Sau lab, đổi mức bằng chứng: 📄 → ✅ hoặc ❌.
+
+| # | Nhận định (theo tài liệu) | Nguồn | Kết quả |
+|---|---|---|:---:|
+| 1 | | `docs/...` | 📄 |
+
+## Tài liệu tham khảo
+- Đường dẫn trong `upstream/1.0.1/docs/` (link: [`docs-index.md`](../../upstream/1.0.1/docs-index.md))
+
+## Chuẩn bị
+- Điều kiện trước (đã cài kagent bằng `scripts/kagent-setup.sh`, values cần bật...)
+
+## Các bước
+1. ...
+   ```bash
+   kubectl apply -f manifests/...
+   ```
+
+## Kết quả
+- Quan sát thực tế; lưu output/log/ảnh vào `evidence/` và trỏ tới đây
+
+## Đánh giá
+Theo [`danh-gia/tieu-chi.md`](../../danh-gia/tieu-chi.md).
+
+**Ưu điểm**
+-
+
+**Nhược điểm / giới hạn**
+-
+
+**Tradeoff**
+- Được gì, mất gì, so với cách làm khác
+
+**Nên dùng khi / Không nên dùng khi**
+-
+
+**Điểm**
+
+| T1 | T2 | T3 | T4 | T5 | T6 | T7 | T8 | T9 |
+|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| — | — | — | — | — | — | — | — | — |
+
+**Số đo**
+
+| Đo gì | Cách đo | Số lần | Kết quả | Môi trường |
+|---|---|---|---|---|
+
+## Rút ra
+- Điều học được → cập nhật `docs/` nào, dòng nào trong ma trận, use case nào
+
+## Câu hỏi mở
+-
+
+## Dọn dẹp
+```bash
+kubectl delete -f manifests/
+```

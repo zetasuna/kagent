@@ -1,0 +1,31 @@
+# Helm values cho chart substrate (control plane + data plane) — dùng bởi scripts/kagent-setup.sh.
+#
+# Placeholder được script thay: NS, ATE_NS, CLUSTER_DOMAIN
+# Values mặc định của chart: upstream/1.0.1/charts/substrate/values.yaml
+
+# atelet được cài riêng bằng chart substrate-atelet
+atelet:
+  enabled: false
+
+# Tính năng preview (phải giống với chart substrate-atelet)
+preview:
+  - PerTemplateSnapshotLocation
+  - GoldenEgressPolicy
+
+ateApi:
+  authorization:
+    # Danh tính được toàn quyền trên Substrate API lúc khởi tạo
+    bootstrapOwners:
+      - spiffe://${CLUSTER_DOMAIN}/ns/${NS}/sa/kagent-controller
+      - system:serviceaccount:${ATE_NS}:ate-client
+
+atenetRouter:
+  # Chỉ controller kagent được gửi traffic vào Actor
+  ingressAllowedSPIFFEIDs:
+    - spiffe://${CLUSTER_DOMAIN}/ns/${NS}/sa/kagent-controller
+
+credentialProvider:
+  # Agent trong atespace NS chỉ đọc được Secret của namespace NS
+  namespacePolicies:
+    - atespace: ${NS}
+      allowedNamespaces: [${NS}]

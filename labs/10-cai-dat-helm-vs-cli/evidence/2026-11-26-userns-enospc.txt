@@ -1,0 +1,22 @@
+# Golden actor crash khi node tat user namespace (2026-11-26, truoc khi patch Talos)
+## Condition cua Agent
+Ready=False [ActorTemplateRetrying] golden build failed (GoldenActorCrashed), retry 2 at 2026-11-26T04:14:03Z
+## Log worker (trich)
+I1126 04:07:23.934137      26 sandbox.go:1334] Sandbox will be started in new mount, IPC and UTS namespaces
+I1126 04:07:23.934165      26 sandbox.go:1354] Sandbox will be started in the container's network namespace: {Type:network Path:/run/netns/worker-actor:c21ae839-ea14-46be-b046-b4840e125cca}
+I1126 04:07:23.934199      26 sandbox.go:1376] Sandbox will be started in container's user namespace: {Type:user Path:}
+I1126 04:07:23.934224      26 namespace.go:201] Mapping host uid 0 to container uid 0 (size=4294967295)
+I1126 04:07:23.934231      26 namespace.go:209] Mapping host gid 0 to container gid 0 (size=4294967295)
+I1126 04:07:23.935265      26 namespace.go:111] Applying namespace network at path "/run/netns/worker-actor:c21ae839-ea14-46be-b046-b4840e125cca"
+I1126 04:07:23.935589      26 namespace.go:132] Restoring namespace network
+W1126 04:07:23.935885      26 util.go:107] FATAL ERROR: creating container: cannot create sandbox: cannot create sandbox process: starting sandbox: fork/exec /var/lib/ate/actors/c21ae839-ea14-46be-b046-b4840e125cca/sandbox-assets/gvisor/gvisor-bin/gvisor-sentry-prewarmer: no space left on device
+creating container: cannot create sandbox: cannot create sandbox process: starting sandbox: fork/exec /var/lib/ate/actors/c21ae839-ea14-46be-b046-b4840e125cca/sandbox-assets/gvisor/gvisor-bin/gvisor-sentry-prewarmer: no space left on device
+W1126 04:07:23.935900      26 cli.go:332] Failure to execute command, err: 1
+I1126 04:07:52.911796      39 sandbox.go:1334] Sandbox will be started in new mount, IPC and UTS namespaces
+I1126 04:07:52.911811      39 sandbox.go:1354] Sandbox will be started in the container's network namespace: {Type:network Path:/run/netns/worker-actor:b575c573-da95-45c3-8e10-271384d775fb}
+## talosctl read /proc/sys/user/max_user_namespaces (truoc patch)
+192.168.1.202: 0
+192.168.1.203: 0
+## Sau patch scripts/talos/userns-patch.yaml (--mode=no-reboot)
+192.168.1.202: 11255
+192.168.1.203: 11255

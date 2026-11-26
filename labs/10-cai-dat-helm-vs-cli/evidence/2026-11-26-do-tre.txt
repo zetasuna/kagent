@@ -1,0 +1,9 @@
+# Do tre: restore Substrate va goi model qua egress (vong xac nhan)
+## Restore timing breakdown (worker)
+{"time":"2026-11-26T04:39:21.261021367Z","ate.actor.name":"session-01a21626-a465-7c6e-bdd8-7ff6b2e8de9a","ateworker.actor.restore.duration.prep":0.000334074,"ateworker.actor.restore.duration.egress_prepare":0.004445879,"ateworker.actor.restore.duration.net_setup":0.004369314,"ateworker.actor.restore.duration.sandbox_create":0.008905849,"ateworker.actor.restore.duration.sandbox_restore":0.01825123,"ateworker.actor.restore.duration.app_rootfs":0.000888417,"ateworker.actor.restore.duration.app_create":0.006862517,"ateworker.actor.restore.duration.app_restore":0.020016739,"ateworker.actor.restore.duration.wakeup_probe":0.095958781,"ateworker.actor.restore.duration.activate":0.000014908,"ateworker.actor.restore.duration.total":0.160414354}
+{"time":"2026-11-26T04:40:16.700476593Z","ate.actor.name":"session-01a21626-a465-7c6e-bdd8-7ff6b2e8de9a","ateworker.actor.restore.duration.prep":0.000354637,"ateworker.actor.restore.duration.egress_prepare":0.004725802,"ateworker.actor.restore.duration.net_setup":0.004075014,"ateworker.actor.restore.duration.sandbox_create":0.009230667,"ateworker.actor.restore.duration.sandbox_restore":0.017498487,"ateworker.actor.restore.duration.app_rootfs":0.000823079,"ateworker.actor.restore.duration.app_create":0.006440488,"ateworker.actor.restore.duration.app_restore":0.021661497,"ateworker.actor.restore.duration.wakeup_probe":0.086510472,"ateworker.actor.restore.duration.activate":0.000017019,"ateworker.actor.restore.duration.total":0.15208841}
+## Egress gateway (atenet-egress)
+04:40:15 POST streamGenerateContent gemini-3.5-flash-lite http=200 duration=53755ms
+04:42:02 POST streamGenerateContent gemini-3.5-flash-lite http=200 duration=105409ms
+## Goi thang Gemini tu may local (cung endpoint streaming)
+#1 http=200 0.83s | #2 timeout 120s, 0 byte | #3 http=200 0.96s
