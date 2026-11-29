@@ -1,0 +1,102 @@
+# Ba cách đặt system prompt (inline / ConfigMap / Go template) + một Agent dùng template inline.
+# Cần ConfigMap lab13-prompts từ 01. Mọi Agent dùng Harness kagent-default và default-model-config (Gemini).
+---
+# 1. Prompt inline trong AgentTemplate
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab13-inline-prompt
+  namespace: kagent
+spec:
+  description: Prompt viet thang trong AgentTemplate
+  modelConfig:
+    name: default-model-config
+  systemPrompt: |-
+    You are a helpful assistant. Always answer in Vietnamese.
+    End every answer with the exact marker [INLINE-1] on its own line.
+---
+# 2. Prompt lấy từ ConfigMap (systemPromptFrom) — sửa ConfigMap là đổi prompt mà không sửa AgentTemplate
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab13-cm-prompt
+  namespace: kagent
+spec:
+  description: Prompt lay tu ConfigMap lab13-prompts
+  modelConfig:
+    name: default-model-config
+  systemPromptFrom:
+    name: lab13-prompts
+    key: tro-ly
+---
+# 3. Prompt chạy qua Go template: biến có sẵn + include một key của ConfigMap
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab13-tpl-prompt
+  namespace: kagent
+spec:
+  description: Tro ly thu nghiem Go template cua lab 13
+  modelConfig:
+    name: default-model-config
+  systemPrompt: |-
+    Your name is {{ .AgentTemplateName }} and you live in the Kubernetes namespace {{ .AgentTemplateNamespace }}.
+    Your job: {{ .Description }}.
+    {{ include "lab13-prompts/dinh-dang" }}
+  promptTemplate:
+    dataSources:
+      - name: lab13-prompts
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab13-inline
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab13-inline-prompt
+  harnessRef:
+    name: kagent-default
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab13-cm
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab13-cm-prompt
+  harnessRef:
+    name: kagent-default
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab13-tpl
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab13-tpl-prompt
+  harnessRef:
+    name: kagent-default
+---
+# 4. Template inline: toàn bộ spec nằm trong Agent, không có object AgentTemplate nào đi kèm
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab13-inline-agent
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Template nam ngay trong Agent
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |-
+        You are a helpful assistant. Always answer in Vietnamese.
+        End every answer with the exact marker [AGENT-INLINE] on its own line.
+  harnessRef:
+    name: kagent-default

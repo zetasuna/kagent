@@ -1,0 +1,14 @@
+# Bị chặn lúc admission — chỉ thử bằng: kubectl apply --dry-run=server -f <file>
+# systemPrompt và systemPromptFrom loại trừ nhau
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab13-hai-prompt
+  namespace: kagent
+spec:
+  modelConfig:
+    name: default-model-config
+  systemPrompt: Prompt inline
+  systemPromptFrom:
+    name: lab13-prompts
+    key: tro-ly

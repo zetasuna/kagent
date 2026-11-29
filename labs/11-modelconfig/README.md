@@ -192,7 +192,7 @@ Theo [`danh-gia/tieu-chi.md`](../../danh-gia/tieu-chi.md).
 
 | Đo gì | Cách đo | Số lần | Kết quả | Môi trường |
 |---|---|---|---|---|
-| Agent Ready (golden snapshot) | `kubectl wait --for=condition=Ready` | 5 | 4,2 s · 4,5 s · 0,16 s · 0,16 s (hai lần sau có vẻ dùng lại snapshot); 29/11: 2 agent cùng chờ 10,8 s | worker gVisor homelab |
+| Agent Ready (golden snapshot) | `kubectl wait --for=condition=Ready` | 5 | 4,2 s · 4,5 s · 0,16 s · 0,16 s (hai lần 0,16 s đo **sau khi** đã chờ một agent khác tạo cùng lúc — agent này được dựng song song trong lúc chờ, nên không chứng tỏ dùng lại snapshot; lab 13 đo riêng); 29/11: 2 agent cùng chờ 10,8 s | worker gVisor homelab |
 | Một lượt hỏi `gemini-3.5-flash-lite` | CLI `invoke` | 1 | 8,6 s | |
 | Lượt lỗi do tên model sai (404) | CLI `invoke` | 1 | 1,5 s | lỗi trả về nhanh |
 | Một lượt hỏi qua endpoint OpenAI-compat | CLI `invoke` | 1 | 2,1 s | |
@@ -206,7 +206,7 @@ Theo [`danh-gia/tieu-chi.md`](../../danh-gia/tieu-chi.md).
 - Lab 31: harness codex chạy được về cơ chế, nhưng cần provider có Responses API (OpenAI, hoặc gateway dịch được — thử ở lab 44)
 
 ## Câu hỏi mở
-- Golden snapshot có được dùng chung giữa các agent cùng harness không (Ready 0,16 s)? → lab 13
+- Ready 0,16 s của agent thứ hai: dựng song song hay dùng lại snapshot? (khả năng cao là song song) → lab 13 đo thời gian dựng một revision khi đứng riêng
 - agentgateway có dịch được Responses API sang chat completions để chạy codex bằng Gemini không? → lab 44
 - Memory dùng embedding Gemini cùng hostname với model chat: có xung đột "hai credential cùng hostname + header" không? → lab 26
 

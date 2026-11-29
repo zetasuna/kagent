@@ -1,0 +1,13 @@
+# Prompt dùng chung, đặt ngoài AgentTemplate. Mỗi prompt bắt model kết thúc câu trả lời bằng một "dấu"
+# để biết Session đang chạy phiên bản prompt nào (bước B sửa [PHIEN-BAN-1] thành [PHIEN-BAN-2]).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab13-prompts
+  namespace: kagent
+data:
+  tro-ly: |-
+    You are a helpful assistant. Always answer in Vietnamese.
+    End every answer with the exact marker [PHIEN-BAN-1] on its own line.
+  dinh-dang: |-
+    Answer in at most two short sentences.

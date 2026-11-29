@@ -1,0 +1,71 @@
+# Lỗi prompt hiện trên condition ResolvedRefs của Agent (AgentTemplate không có status riêng).
+# Dùng template inline cho gọn. Cần ConfigMap lab13-prompts từ 01.
+---
+# ConfigMap tồn tại nhưng không có key
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab13-loi-thieu-key
+  namespace: kagent
+spec:
+  template:
+    inline:
+      modelConfig:
+        name: default-model-config
+      systemPromptFrom:
+        name: lab13-prompts
+        key: khong-co-key
+  harnessRef:
+    name: kagent-default
+---
+# ConfigMap không tồn tại
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab13-loi-thieu-cm
+  namespace: kagent
+spec:
+  template:
+    inline:
+      modelConfig:
+        name: default-model-config
+      systemPromptFrom:
+        name: configmap-khong-ton-tai
+        key: tro-ly
+  harnessRef:
+    name: kagent-default
+---
+# include trỏ tới key không có
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab13-loi-include
+  namespace: kagent
+spec:
+  template:
+    inline:
+      modelConfig:
+        name: default-model-config
+      systemPrompt: '{{ include "lab13-prompts/khong-co" }}'
+      promptTemplate:
+        dataSources:
+          - name: lab13-prompts
+  harnessRef:
+    name: kagent-default
+---
+# Sai cú pháp Go template (thiếu "}}")
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab13-loi-cu-phap
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: thu cu phap
+      modelConfig:
+        name: default-model-config
+      systemPrompt: 'Hello {{ .Description '
+      promptTemplate: {}
+  harnessRef:
+    name: kagent-default
