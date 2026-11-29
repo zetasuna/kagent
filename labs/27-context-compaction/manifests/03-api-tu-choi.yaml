@@ -1,0 +1,71 @@
+# Bốn Harness vi phạm luật CEL của compaction. Chỉ dùng với: kubectl apply --dry-run=server -f 03-api-tu-choi.yaml
+---
+# 1. Khong co chien luoc nao
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: lab27-rong
+  namespace: kagent
+spec:
+  kagent:
+    compaction:
+      summarizer:
+        modelConfigRef:
+          name: default-model-config
+  substrate:
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+    workerPoolRef:
+      name: kagent-default
+---
+# 2. tokenThreshold thieu eventRetentionSize
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: lab27-thieu-retention
+  namespace: kagent
+spec:
+  kagent:
+    compaction:
+      tokenThreshold: 4000
+  substrate:
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+    workerPoolRef:
+      name: kagent-default
+---
+# 3. overlapSize khong co compactionInterval
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: lab27-overlap
+  namespace: kagent
+spec:
+  kagent:
+    compaction:
+      tokenThreshold: 4000
+      eventRetentionSize: 4
+      overlapSize: 1
+  substrate:
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+    workerPoolRef:
+      name: kagent-default
+---
+# 4. promptTemplate thieu {conversation_history}
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: lab27-template
+  namespace: kagent
+spec:
+  kagent:
+    compaction:
+      compactionInterval: 3
+      summarizer:
+        promptTemplate: Summarize the conversation briefly.
+  substrate:
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+    workerPoolRef:
+      name: kagent-default

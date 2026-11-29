@@ -1,0 +1,47 @@
+# Một AgentTemplate, ba Agent trên ba Harness: không nén (kagent-default), sliding window, tail retention.
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab27-tro-ly
+  namespace: kagent
+spec:
+  description: Tro ly cho hoi thoai dai.
+  modelConfig:
+    name: default-model-config
+  systemPrompt: You are a concise assistant. Follow the user's reply format exactly.
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab27-goc
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab27-tro-ly
+  harnessRef:
+    name: kagent-default
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab27-cua-so
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab27-tro-ly
+  harnessRef:
+    name: lab27-cua-so
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab27-duoi
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab27-tro-ly
+  harnessRef:
+    name: lab27-duoi

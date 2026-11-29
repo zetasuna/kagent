@@ -1,0 +1,54 @@
+# Hai Harness có compaction (cùng WorkerPool với kagent-default) và một ModelConfig summarizer riêng.
+---
+# Summarizer: model Gemini khác model chat để thấy riêng trong số liệu usage
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab27-tom-tat
+  namespace: kagent
+spec:
+  provider: Gemini
+  model: gemini-3.1-flash-lite
+  apiKeySecret: kagent-gemini
+  apiKeySecretKey: GOOGLE_API_KEY
+---
+# Sliding window: cứ 3 lượt người dùng thì tóm tắt, kéo lại 1 lượt đã tóm tắt cho chồng lấn
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: lab27-cua-so
+  namespace: kagent
+spec:
+  kagent:
+    compaction:
+      compactionInterval: 3
+      overlapSize: 1
+      summarizer:
+        modelConfigRef:
+          name: lab27-tom-tat
+        promptTemplate: |
+          Summarize the following conversation so the agent can continue it.
+          Keep every code, number and name the user asked to remember, verbatim.
+          {conversation_history}
+  substrate:
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+    workerPoolRef:
+      name: kagent-default
+---
+# Tail retention: prompt vượt 3000 token thì tóm tắt, giữ nguyên 4 event gần nhất; summarizer = model của agent
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: lab27-duoi
+  namespace: kagent
+spec:
+  kagent:
+    compaction:
+      tokenThreshold: 3000
+      eventRetentionSize: 4
+  substrate:
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+    workerPoolRef:
+      name: kagent-default
