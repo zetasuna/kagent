@@ -1,0 +1,78 @@
+# Memory dài hạn với embedding Gemini, trên một Harness riêng (không đụng kagent-default).
+---
+# ModelConfig cho embedding: cùng Secret kagent-gemini với model chat
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab26-embedding
+  namespace: kagent
+spec:
+  provider: Gemini
+  model: gemini-embedding-001
+  apiKeySecret: kagent-gemini
+  apiKeySecretKey: GOOGLE_API_KEY
+---
+# Harness = kagent-default + khối memory
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: lab26-memory
+  namespace: kagent
+spec:
+  kagent:
+    memory:
+      modelConfigRef:
+        name: lab26-embedding
+      ttlDays: 30
+  substrate:
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+    workerPoolRef:
+      name: kagent-default
+---
+# Hai agent cùng Harness có memory, cùng prompt — để thấy memory không chia sẻ giữa agent
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab26-a
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Tro ly co memory dai han (A)
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You are a helpful assistant. Answer in one short sentence. If you do not know something about the user, say "I don't know".
+  harnessRef:
+    name: lab26-memory
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab26-b
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Tro ly co memory dai han (B)
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You are a helpful assistant. Answer in one short sentence. If you do not know something about the user, say "I don't know".
+  harnessRef:
+    name: lab26-memory
+---
+# Đối chứng: cùng prompt, Harness kagent-default (không có memory)
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab26-khong-nho
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Tro ly khong co memory (doi chung)
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You are a helpful assistant. Answer in one short sentence. If you do not know something about the user, say "I don't know".
+  harnessRef:
+    name: kagent-default
