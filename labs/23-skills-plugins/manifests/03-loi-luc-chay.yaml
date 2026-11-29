@@ -1,0 +1,87 @@
+# Bốn nguồn qua được API nhưng hỏng khi agent khởi động.
+# envsubst '$CLAUDE_OCI $LON_OCI $REPO' < 03-loi-luc-chay.yaml | kubectl apply -f -
+---
+# 1. Plugin định dạng Claude (.claude-plugin/plugin.json) trên Harness kagent
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab23-claude-format
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Plugin dinh dang Claude
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You help maintainers.
+      plugins:
+        - source:
+            oci: ${CLAUDE_OCI}
+          skills:
+            - release-notes
+  harnessRef:
+    name: kagent-default
+---
+# 2. Plugin hơn 10.000 entry
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab23-qua-lon
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Plugin hon 10000 entry
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You help maintainers.
+      plugins:
+        - source:
+            oci: ${LON_OCI}
+          skills:
+            - release-notes
+  harnessRef:
+    name: kagent-default
+---
+# 3. Digest không tồn tại (đúng định dạng) trong repo của bạn
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab23-sai-digest
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Digest khong ton tai
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You help maintainers.
+      skills:
+        - name: release-notes
+          source:
+            oci: ${REPO}-skill@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  harnessRef:
+    name: kagent-default
+---
+# 4. Nguồn git (repo công khai anthropics/skills, commit đầy đủ) — docs: kẹt GoldenActorCrashed ở 1.0.1
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab23-git
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Skill tu nguon git
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You help write internal communications.
+      skills:
+        - name: internal-comms
+          source:
+            git:
+              url: https://github.com/anthropics/skills
+              commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+            path: skills/internal-comms
+  harnessRef:
+    name: kagent-default

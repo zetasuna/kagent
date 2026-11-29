@@ -1,0 +1,128 @@
+# Hai lỗi controller phải bắt lúc biên dịch (API server nhận cả hai). Không cần registry: digest là giả.
+---
+# 1. Tên skill có dấu "/" — docs: tên phải là một thành phần đường dẫn
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab23-ten-xuyet
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Ten skill co dau xuyet
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You help maintainers.
+      skills:
+        - name: release/notes
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  harnessRef:
+    name: kagent-default
+---
+# 2. 30 image OCI khác nhau — docs: tối đa 29 (32 volume/Actor, kagent giữ 3)
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab23-30-image
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: 30 image OCI
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You help maintainers.
+      skills:
+        - name: skill-01
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:923e2eca4db18f9e69601a49dae87260c0bed2ed5d9e8d71acf756b1a9745de0
+        - name: skill-02
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:6b1171bbf68a9811816ea4dd432f8c0aff27dd9a5622bf3dbd37ba99fde1c55c
+        - name: skill-03
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:1c97be1e49a92e514364aee7e769b50bd4ae8a1c65ad7ae23eec8ac9207364f9
+        - name: skill-04
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:8d980113f48f87cda93d6b35c21243df3cb907b7bcbe74aae480e239200544ba
+        - name: skill-05
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:711f7b6c0267a5b7cbfc3f069f62d361f2108042aaa1b90dc19f67af4b84e39d
+        - name: skill-06
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:440502b208397f83af41e643964ed46c888a21fc98d3eda36858dde05144d85b
+        - name: skill-07
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:a5967908ed5b16bcaeaf3e433c9da08b40eeee675c16372de67e094795cb6890
+        - name: skill-08
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:e93d8f0cf747ad1e40146bc6d072f3c37419aa3d6a557f212ef26939ab2f05d8
+        - name: skill-09
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:48d835ff4c59acac209256b228926e655ef90273d1cd26ec27e2ff0543ba7594
+        - name: skill-10
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:55c52d1f6e64101cdc9562c9f8b1e2e5dccd2cf2e5e633389776d409d2f6f212
+        - name: skill-11
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:3e2aefc32a289c3c973d3e3eafd8c3dbcc899b1235d8fe73c240cc9b65f04223
+        - name: skill-12
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:60f1139f01c0c5c255a11f0ca53d1a21415b2e923280639991e8d6b63f072ce1
+        - name: skill-13
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:b9f5e546c152240add033a00903f407a5e0851c48298bd5214e0fe7a1f516f9f
+        - name: skill-14
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:e7c0c26d2bf0e7ab8ab7b132255ba341f656c7b1bc89232edb86df3209f667fa
+        - name: skill-15
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:d7d8111ba7dd798e43733f17fc6148c03420290b8e8c6c85a9017697584bb108
+        - name: skill-16
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:e51bde27cc8559457600b3ff64fb528352ddb6739ded46bee1a6f010619e39ee
+        - name: skill-17
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:80c7994be9cc917e4254558d8f08d47814d264ac680a01047aaa621f5d0c6895
+        - name: skill-18
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:777964d07274f80661e70e9437c97186a5a7cd9414d968545db7ad4eadc95c25
+        - name: skill-19
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:24c76d5a99f05fbb9a552f483020c4adb880fc348fef8ef4a4ffd257b7d97ef0
+        - name: skill-20
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:893dce30a70f563387ffa10438407c84801021eb68b75f3967c70486550b2e69
+        - name: skill-21
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:7ecdac7f70ae2769ac227ffd1e73b7cc91876ced72369ce019e0e6a9b3e57e81
+        - name: skill-22
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:8b73ff13499700a00da83484b7c67df4c4acc7c1d877264fe8b72c1a85220930
+        - name: skill-23
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:bc517dc75c25392e78b629feb299fc945859307a6d5d1ed721e7ce380e31db4e
+        - name: skill-24
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:76fc2ef1038649a14799a057b3d889b6c0706d2e9d69b094ae0a8269cf00c4d8
+        - name: skill-25
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:5e637e6501d03905d61abd3c0c7cc7e1957184a5d3e8b304bfd97bc8223ab207
+        - name: skill-26
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:81293b363006b0f549ba870902b166d8dce2b80816098dc4f2c9b375947a34cc
+        - name: skill-27
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:dda6de318c8a36ade785289768e7147d47273c476c1f370b7c88f8cb8a6cfbfa
+        - name: skill-28
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:75fb1d24708ab9181d262354e6dc260d922e9749bfa45b0fd3ee89e3ac7d7b8b
+        - name: skill-29
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:5aaa820b95f431e607d4dd83170b599c6254d3a2134490bf5aed1b8ac40ec191
+        - name: skill-30
+          source:
+            oci: ttl.sh/kagent-lab23-gia/skill@sha256:03c841d3d992a69597acbfd21c1d46644f13c3d6839442c0aa9acd965c01009e
+  harnessRef:
+    name: kagent-default

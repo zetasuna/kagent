@@ -1,0 +1,27 @@
+# Skill đứng riêng, nguồn OCI pin digest. Điền digest: envsubst '$SKILL_OCI' < 01-skill.yaml | kubectl apply -f -
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab23-writer
+  namespace: kagent
+spec:
+  description: Viet release notes tu commit subject.
+  modelConfig:
+    name: default-model-config
+  systemPrompt: You help maintainers turn commit history into release notes.
+  skills:
+    - name: release-notes
+      source:
+        oci: ${SKILL_OCI}
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab23-writer
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab23-writer
+  harnessRef:
+    name: kagent-default

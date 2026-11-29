@@ -1,0 +1,3 @@
+# Image chỉ chứa nội dung skill/plugin: gốc image = gốc skill (docs: build FROM scratch)
+FROM scratch
+COPY . /

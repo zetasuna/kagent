@@ -1,0 +1,70 @@
+# Bốn AgentTemplate mà API server phải từ chối. Chỉ dùng với: kubectl apply --dry-run=server -f 04-api-tu-choi.yaml
+---
+# 1. OCI dùng tag, không pin digest
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab23-tag
+  namespace: kagent
+spec:
+  modelConfig:
+    name: default-model-config
+  systemPrompt: x
+  skills:
+    - name: release-notes
+      source:
+        oci: ttl.sh/kagent-lab23-vi-du/skill:24h
+---
+# 2. git với commit rút gọn
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab23-commit-ngan
+  namespace: kagent
+spec:
+  modelConfig:
+    name: default-model-config
+  systemPrompt: x
+  skills:
+    - name: internal-comms
+      source:
+        git:
+          url: https://github.com/anthropics/skills
+          commit: e4bb5d9
+        path: skills/internal-comms
+---
+# 3. Hai loại nguồn cùng lúc
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab23-hai-nguon
+  namespace: kagent
+spec:
+  modelConfig:
+    name: default-model-config
+  systemPrompt: x
+  skills:
+    - name: release-notes
+      source:
+        oci: ttl.sh/kagent-lab23-vi-du/skill@sha256:0000000000000000000000000000000000000000000000000000000000000000
+        git:
+          url: https://github.com/anthropics/skills
+          commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+---
+# 4. Hai skill trùng tên
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab23-trung-ten
+  namespace: kagent
+spec:
+  modelConfig:
+    name: default-model-config
+  systemPrompt: x
+  skills:
+    - name: release-notes
+      source:
+        oci: ttl.sh/kagent-lab23-vi-du/skill@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    - name: release-notes
+      source:
+        oci: ttl.sh/kagent-lab23-vi-du/skill@sha256:1111111111111111111111111111111111111111111111111111111111111111

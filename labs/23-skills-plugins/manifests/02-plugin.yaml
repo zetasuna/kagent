@@ -1,0 +1,42 @@
+# Plugin (định dạng Agent Plugins: plugin.json ở gốc). Điền digest: envsubst '$PLUGIN_OCI' < 02-plugin.yaml | kubectl apply -f -
+---
+# Bật skill release-notes trong plugin
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab23-plugin
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Plugin, bat 1 skill
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You help maintainers turn commit history into release notes.
+      plugins:
+        - source:
+            oci: ${PLUGIN_OCI}
+          skills:
+            - release-notes
+  harnessRef:
+    name: kagent-default
+---
+# Cùng plugin, danh sách skill rỗng — docs: được chấp nhận nhưng agent không có skill nào
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab23-plugin-rong
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Plugin, khong bat skill nao
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You help maintainers turn commit history into release notes.
+      plugins:
+        - source:
+            oci: ${PLUGIN_OCI}
+          skills: []
+  harnessRef:
+    name: kagent-default
