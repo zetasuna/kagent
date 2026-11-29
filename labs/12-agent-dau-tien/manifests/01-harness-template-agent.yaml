@@ -1,0 +1,41 @@
+# Bộ ba tối thiểu của một agent: Harness (chạy thế nào) + AgentTemplate (làm gì) + Agent (ghép hai thứ).
+# Harness riêng thay vì dùng kagent-default, để thêm một biến môi trường và quan sát nó trong Actor.
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: lab12-harness
+  namespace: kagent
+spec:
+  kagent: {}                       # runtime Go ADK của kagent (chỉ chọn MỘT trong kagent/codex/claude/byo)
+  # Không đặt workload.image: dùng image runtime đi kèm release (golang-adk của 1.0.1)
+  env:
+    - name: LAB12_LOI_CHAO
+      value: "xin chao tu Harness lab12"
+  substrate:
+    workerPoolRef:
+      name: kagent-default         # WorkerPool do chart tạo (substrateWorkerPool.create=true)
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/   # bucket của rustfs đi kèm chart substrate
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab12-template
+  namespace: kagent
+spec:
+  description: Agent dau tien cua lab 12
+  modelConfig:
+    name: default-model-config     # Gemini gemini-3.5-flash-lite (scripts/values/kagent.yaml)
+  systemPrompt: You are a friendly, concise assistant. When asked to run a shell command, run it with your bash tool and return only its raw output.
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab12-agent
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab12-template
+  harnessRef:
+    name: lab12-harness
