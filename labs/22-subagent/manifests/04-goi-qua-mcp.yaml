@@ -1,0 +1,28 @@
+# Agent gọi agent khác qua kagent MCP server (RemoteMCPServer kagent-api do Helm cài sẵn, trỏ về controller :8083/mcp).
+# Khác subAgent: reviewer chạy trong Session/Actor riêng và kết quả QUAY VỀ agent gọi.
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab22-goi-mcp
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Goi reviewer qua invoke_agent
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |
+        You coordinate incident reviews. When the user gives you a conclusion to check,
+        call invoke_agent with agent {"namespace": "kagent", "name": "lab22-reviewer"} and the
+        conclusion as the message. Then answer the user yourself: quote the reviewer's reply,
+        give your own one-sentence verdict, and label your whole answer "COORDINATOR-MCP:".
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: kagent-api
+            tools:
+              - list_agents
+              - invoke_agent
+  harnessRef:
+    name: kagent-default

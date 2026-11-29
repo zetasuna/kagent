@@ -1,0 +1,39 @@
+# Hai agent chuyên môn (giống ví dụ examples/agent-delegation). Mỗi bên tự gắn nhãn câu trả lời để biết ai đang nói.
+# Template không biết ai gắn nó; lab22-reviewer còn có Agent riêng để bước E gọi qua invoke_agent.
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab22-researcher
+  namespace: kagent
+spec:
+  description: Thu thap bang chung ve mot su co.
+  modelConfig:
+    name: default-model-config
+  systemPrompt: |
+    You research incidents. Given a symptom, list at most three concrete
+    things to check, and label your reply "RESEARCHER:".
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab22-reviewer
+  namespace: kagent
+spec:
+  description: Kiem tra mot ket luan co nhan dinh thieu can cu khong.
+  modelConfig:
+    name: default-model-config
+  systemPrompt: |
+    You review incident conclusions. Point out any claim that the evidence
+    does not support, and label your reply "REVIEWER:".
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab22-reviewer
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab22-reviewer
+  harnessRef:
+    name: kagent-default

@@ -1,0 +1,146 @@
+# Năm cây subagent sai luật (skills-and-mcp/about-tools#subagent-tree-rules). Cần 01 đã apply.
+---
+# 1. Lồng 2 cấp: lab22-long-2-cap -> lab22-trung-gian -> lab22-researcher
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab22-trung-gian
+  namespace: kagent
+spec:
+  description: Template trung gian, tu no gan them researcher.
+  modelConfig:
+    name: default-model-config
+  systemPrompt: You pass work to the researcher.
+  tools:
+    - subAgent:
+        name: researcher
+        description: Research evidence.
+        templateRef:
+          name: lab22-researcher
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab22-long-2-cap
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Long 2 cap
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You pass work to the middle agent.
+      tools:
+        - subAgent:
+            name: middle
+            description: Middle agent.
+            templateRef:
+              name: lab22-trung-gian
+  harnessRef:
+    name: kagent-default
+---
+# 2. Vòng lặp: template tự gắn chính nó
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab22-vong
+  namespace: kagent
+spec:
+  description: Tu gan chinh minh.
+  modelConfig:
+    name: default-model-config
+  systemPrompt: You pass work to yourself.
+  tools:
+    - subAgent:
+        name: self
+        description: Myself.
+        templateRef:
+          name: lab22-vong
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab22-vong
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab22-vong
+  harnessRef:
+    name: kagent-default
+---
+# 3. Dùng lại một template hai lần trong cùng cây (khác tên binding)
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab22-dung-lai
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Mot template hai lan
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You route work.
+      tools:
+        - subAgent:
+            name: researcher-a
+            description: Research A.
+            templateRef:
+              name: lab22-researcher
+        - subAgent:
+            name: researcher-b
+            description: Research B.
+            templateRef:
+              name: lab22-researcher
+  harnessRef:
+    name: kagent-default
+---
+# 4. Hai binding trùng tên
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab22-trung-ten
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Hai binding trung ten
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You route work.
+      tools:
+        - subAgent:
+            name: helper
+            description: Research.
+            templateRef:
+              name: lab22-researcher
+        - subAgent:
+            name: helper
+            description: Review.
+            templateRef:
+              name: lab22-reviewer
+  harnessRef:
+    name: kagent-default
+---
+# 5. Gắn template không tồn tại
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab22-thieu
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Template khong ton tai
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You route work.
+      tools:
+        - subAgent:
+            name: ghost
+            description: Does not exist.
+            templateRef:
+              name: lab22-khong-ton-tai
+  harnessRef:
+    name: kagent-default

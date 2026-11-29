@@ -1,0 +1,37 @@
+# Agent điều phối gắn 2 chuyên gia làm subAgent. Chuyên gia không cần Agent/Harness riêng.
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab22-coordinator
+  namespace: kagent
+spec:
+  description: Chuyen su co toi dung chuyen gia.
+  modelConfig:
+    name: default-model-config
+  systemPrompt: |
+    You triage incidents. Hand a request for evidence to the researcher,
+    and a request to check a conclusion to the reviewer. When you answer
+    yourself, label your reply "COORDINATOR:".
+  tools:
+    - subAgent:
+        name: researcher
+        description: Research the available evidence before conclusions are drawn.
+        templateRef:
+          name: lab22-researcher
+    - subAgent:
+        name: reviewer
+        description: Review a proposed conclusion for unsupported claims.
+        templateRef:
+          name: lab22-reviewer
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab22-coordinator
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab22-coordinator
+  harnessRef:
+    name: kagent-default
