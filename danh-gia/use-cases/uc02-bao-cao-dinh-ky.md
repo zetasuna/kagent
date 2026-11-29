@@ -37,6 +37,8 @@ TL-14, TL-11, TL-10, SE-04, OP-04, TL-01, TL-02, OB-05, SE-02.
 - Push mặc định chặn HTTP và mạng nội bộ, nên webhook trong cluster cần mở `allowHttp`/`allowPrivateNetworks`
   (`charts/kagent/values.yaml`).
 - Structured output chỉ chạy trên harness `kagent`; model `gemini-*` có thêm ràng buộc schema.
+- ✅ lab 11: runtime **không tự retry** khi provider trả lỗi tạm thời (Gemini 503 "high demand" gặp ở cả 26/11 và
+  29/11) — task `FAILED` ngay. Kết hợp với "prompt chỉ gửi một lần", một lần provider quá tải là mất lượt báo cáo.
 
 ## Trọng số tiêu chí
 
@@ -50,6 +52,7 @@ TL-14, TL-11, TL-10, SE-04, OP-04, TL-01, TL-02, OB-05, SE-02.
 - [ ] Tắt controller qua một mốc giờ: lần đó bị bỏ qua và không chạy bù — lab 28, 54
 - [ ] Kill Actor giữa chừng: execution có kẹt RUNNING không — lab 28
 - [ ] Schema báo cáo với Gemini: các ràng buộc `gemini-*` — lab 25
+- [ ] Execution khi provider trả 503: có ghi `FAILED` với lý do rõ ràng không — lab 28
 - [ ] Push tới webhook trong cluster, có ký — lab 42
 
 ## Kết luận

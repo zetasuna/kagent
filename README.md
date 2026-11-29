@@ -85,7 +85,7 @@ kagent/
 │       └── docs/             #   bản offline của docs (không commit)
 ├── scripts/
 │   ├── kagent-setup.sh       # Cài
-│   ├── kagent-verify.sh      # Kiểm tra (chỉ đọc)
+│   ├── kagent-verify.sh      # Kiểm tra (chỉ đọc; SMOKE=true thử thêm agent thật)
 │   ├── kagent-cleanup.sh     # Gỡ
 │   ├── snapshot-upstream.sh  # Chụp nguồn gốc một phiên bản vào upstream/
 │   ├── values/               # Helm values tĩnh (thay cho heredoc)
@@ -162,7 +162,7 @@ Trạng thái: ⬜ chưa làm · 🔄 đang làm · ✅ xong · ⏭️ bỏ qua 
 | Tài liệu | Nội dung | TT |
 |---|---|:---:|
 | [Tiêu chí](danh-gia/tieu-chi.md) | Mức bằng chứng, thang điểm, 9 tiêu chí, trọng số | ✅ |
-| [Ma trận tính năng](danh-gia/ma-tran-tinh-nang.md) | 94 tính năng; 16 dòng đã kiểm chứng (lab 10, 11), còn lại 📄 | 🔄 |
+| [Ma trận tính năng](danh-gia/ma-tran-tinh-nang.md) | 94 tính năng; 17 dòng đã kiểm chứng (lab 10, 11), còn lại 📄 | 🔄 |
 | [Use cases](danh-gia/use-cases/) | 6 tình huống, có đánh giá sơ bộ 📄 | 🔄 |
 | [So sánh giải pháp](danh-gia/so-sanh-giai-phap.md) | kagent và các phương án khác | ⬜ |
 | [Kết luận](danh-gia/ket-luan.md) | Tổng hợp cuối cùng | ⬜ |

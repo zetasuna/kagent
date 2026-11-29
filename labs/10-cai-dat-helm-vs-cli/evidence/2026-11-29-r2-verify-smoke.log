@@ -1,0 +1,141 @@
+Cho toi da 180s cho pod on dinh... xong (0s)
+
+== 1. Cluster
+  [OK]   Kubernetes server: v1.37.1
+  [OK]   Co API PodCertificateRequest + ClusterTrustBundle (yeu cau cua Substrate)
+  [OK]   Co StorageClass
+
+== 2. Namespace va PodSecurity
+  [OK]   Namespace kagent: Active
+  [OK]   Namespace ate-system: Active
+  [OK]   Namespace podcertificate-controller-system: Active
+  [OK]   Namespace kagent co nhan ate.dev/api-access=true
+  [OK]   Namespace kagent: PodSecurity enforce=privileged
+  [OK]   Namespace ate-system: PodSecurity enforce=privileged
+
+== 3. Helm release
+  [OK]   helm kagent-crds (kagent): deployed, chart 1.0.1
+  [OK]   helm kagent (kagent): deployed, chart 1.0.1
+  [OK]   helm substrate-crds (ate-system): deployed, chart 1.0.1
+  [OK]   helm substrate-atelet (ate-system): deployed, chart 1.0.1
+  [OK]   helm substrate (ate-system): deployed, chart 1.0.1
+  [OK]   helm substrate-podcert (podcertificate-controller-system): deployed, chart 1.0.1
+
+== 4. CRD
+  [OK]   CRD agents.api.kagent.dev
+  [OK]   CRD agenttemplates.api.kagent.dev
+  [OK]   CRD harnesses.api.kagent.dev
+  [OK]   CRD modelconfigs.api.kagent.dev
+  [OK]   CRD modelproviderconfigs.api.kagent.dev
+  [OK]   CRD remotemcpservers.api.kagent.dev
+  [OK]   CRD egresspolicies.api.kagent.dev
+  [OK]   CRD sandboxtemplates.api.kagent.dev
+  [OK]   CRD workerpools.ate.dev
+  [OK]   CRD sandboxconfigs.ate.dev
+  [OK]   CRD csidriverconfigs.ate.dev
+
+== 5. Secret va ConfigMap
+  [OK]   secret kagent/kagent-postgres-owner
+  [OK]   secret kagent/kagent-postgres-readwrite
+  [OK]   secret ate-system/substrate-postgres-owner
+  [OK]   secret ate-system/substrate-postgres-readwrite
+  [OK]   secret ate-system/kagent-rustfs-credentials
+  [OK]   secret ate-system/actor-id-ca-certs
+  [OK]   secret ate-system/actor-id-jwt-pool
+  [OK]   secret ate-system/actor-id-ca-pool
+  [OK]   secret ate-system/egress-mitm-ca-pool
+  [OK]   configmap ate-system/ate-api-authentication
+  [OK]   secret podcertificate-controller-system/service-dns-ca-pool
+  [OK]   secret podcertificate-controller-system/postgres-ca-pool
+  [OK]   secret podcertificate-controller-system/pod-identity-ca-pool
+  [OK]   Co Secret API key provider (kagent-openai hoac kagent-gemini)
+
+== 6. Deployment va DaemonSet
+  [OK]   Deployment kagent/kagent-controller: 1/1 ready
+  [OK]   Deployment kagent/kagent-ui: 1/1 ready
+  [OK]   Deployment kagent/kagent-tools: 1/1 ready
+  [OK]   Deployment ate-system/ate-api-server: 2/2 ready
+  [OK]   Deployment ate-system/ate-controller: 1/1 ready
+  [OK]   Deployment ate-system/ate-idp-server: 2/2 ready
+  [OK]   Deployment ate-system/atenet-router: 1/1 ready
+  [OK]   Deployment ate-system/atenet-egress: 1/1 ready
+  [OK]   Deployment ate-system/k8s-credential-provider: 1/1 ready
+  [OK]   Deployment ate-system/rustfs: 1/1 ready
+  [OK]   DaemonSet atelet: 2/2 ready
+
+== 7. WorkerPool kagent-default
+  [OK]   WorkerPool kagent-default ton tai
+        NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+        kagent-default   1         1          1       gvisor-default   True       82s
+  [OK]   Deployment kagent/kagent-default: 1/1 ready
+
+== 8. Pod
+  [OK]   Namespace kagent: 5 pod, tat ca san sang/hoan thanh
+  [OK]   Namespace ate-system: 12 pod, tat ca san sang/hoan thanh
+  [OK]   Namespace podcertificate-controller-system: 1 pod, tat ca san sang/hoan thanh
+  [OK]   rustfs-bucket-init: Completed (bucket snapshot da tao)
+
+== 9. Postgres
+  [OK]   pg_isready: san sang
+  [OK]   Du 8 role/user (kagent_*, substrate_*)
+  [OK]   Du 2 schema: kagent, substrate
+  [OK]   Schema kagent co 25 bang (migration da chay)
+  [OK]   Schema substrate co 22 bang
+  [OK]   Extension vector nam trong schema extensions (memory dai han)
+  [OK]   kagent_owner va kagent_readwrite co USAGE tren schema extensions
+  [OK]   Dang nhap duoc bang secret kagent/kagent-postgres-owner
+  [OK]   Dang nhap duoc bang secret kagent/kagent-postgres-readwrite
+  [OK]   Dang nhap duoc bang secret ate-system/substrate-postgres-owner
+  [OK]   Dang nhap duoc bang secret ate-system/substrate-postgres-readwrite
+
+== 10. Cau hinh controller (ConfigMap kagent-controller)
+  [OK]   Image runtime theo release 1.0.1 (harnessImages)
+  [OK]   sandboxes.guestImage pin digest: sandbox-guest@sha256:16e84a2285119ce02cc6ba45ea7f68181eb1527335de85477614fb9a6b5ecf03
+  [OK]   database.vectorEnabled=true (memory dai han)
+  [OK]   server.grpcReflection=true (dung duoc grpcurl)
+  [INFO] server.auth.mode=insecure: nguoi goi tu khai X-User-Id - chi hop homelab (docs/05-bao-mat.md)
+  [INFO] sessions.shareMaxTtl=0s: share khong het han neu client khong dat ttl
+  [INFO] kagent-tools dung ClusterRole kagent-tools-cluster-admin-role (*/*/* = cluster-admin) - thu hep: TL-02 trong ma tran
+
+== 11. Log controller (tu luc pod controller Ready)
+  [OK]   Khong co log nao sau luc Ready (2026-11-29T01:49:50Z)
+
+== 12. Warning event (900s gan nhat, bo event cu da het loi)
+  [OK]   Khong co Warning event nao con hieu luc
+
+== 13. ModelConfig, Harness, MCP server, Agent
+  [OK]   ModelConfig default-model-config: Accepted=True
+  [OK]   default-model-config: Gemini gemini-3.5-flash-lite
+  [OK]   Harness kagent-default
+  [OK]   Harness codex-default
+  [OK]   Harness claude-default
+  [INFO] Gemini chi chay tren harness kagent/byo: Agent dung codex-default/claude-default voi Gemini se Compatible=False
+  [OK]   RemoteMCPServer kagent-api: Accepted=True
+        27 tool
+  [OK]   RemoteMCPServer kagent-tool-server: Accepted=True
+        126 tool
+        agenttemplates: 0
+        harnesses: 3
+        agents: 0
+
+== 14. UI kagent
+  [OK]   UI tra loi HTTP qua port-forward (cong tam 18082)
+
+== 15. kagent CLI
+  [OK]   kagent CLI: /home/nam/bin/kagent ({"build_date":"2026-11-12","git_commit":"558e3d7","kagent_version":"1.0.1"})
+
+== 16. kubectl-ate va xac thuc Substrate API (chi doc)
+  [OK]   kubectl-ate: /home/nam/bin/kubectl-ate
+  [OK]   kubectl ate get actors -A: Substrate API chap nhan token ServiceAccount
+
+== 17. Smoke test: agent that tra loi qua model (SMOKE=true)
+  [OK]   Agent verify-smoke Ready sau 20039 ms (Harness kagent-default + default-model-config)
+  [OK]   Session 01a224fe-fb93-715b-831b-7a932d73a8fa READY sau 101 ms
+  [OK]   Luot 1: agent tra loi 'pong' sau 1507 ms
+  [OK]   Actor session-01a224fe-fb93-715b-831b-7a932d73a8fa suspend xong sau 85 ms (tinh tu luc luot 1 tra loi)
+  [OK]   Luot 2 (Actor resume tu snapshot): agent tra loi 'ping' sau 1290 ms
+  [OK]   Da xoa Session, Agent va AgentTemplate verify-smoke
+
+== Tom tat
+  OK: 91   WARN: 0   FAIL: 0
+  Moi thu on. Mo UI: kubectl -n kagent port-forward svc/kagent-ui 8082:8080

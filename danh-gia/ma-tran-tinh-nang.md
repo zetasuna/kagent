@@ -62,7 +62,7 @@ Cập nhật dòng tương ứng mỗi khi xong một lab. Tiến độ theo lab
 
 | ID | Tính năng | Nguồn | Lab | TT | BC | Điểm | Giới hạn đã biết |
 |---|---|---|:---:|:---:|:---:|:---:|---|
-| SE-01 | Session: tạo, lấy, đổi tên, xoá, liệt kê | `about/core-concepts#session`, `reference/cli/kagent-agent-session*` | 14 | ⬜ | 📄 | — | |
+| SE-01 | Session: tạo, lấy, đổi tên, xoá, liệt kê | `about/core-concepts#session`, `reference/cli/kagent-agent-session*` | 14 | 🔄 | ✅ | — | ✅ lab 11: tạo/hỏi/xoá qua CLI chạy được; **xoá ngay sau một lượt bị từ chối kể cả `--force`** (`active checkpoint or idle lifecycle operation`) — phải thử lại sau vài giây |
 | SE-02 | Hết hạn Session nhàn rỗi (`config.sessions.idleTtl`, mặc định 7 ngày) | `operations/operational-considerations#expire-idle-sessions` | 14 | ⬜ | 📄 | — | |
 | SE-03 | Chia sẻ Session bằng token read-only, có `ttl` | `agents/share-a-session` | 14 | ⬜ | 📄 | — | `shareMaxTtl` mặc định `0s` → share **không hết hạn** nếu client không đặt `ttl` |
 | SE-04 | Push notification / task callback | `examples/a2a-agents#task-callbacks`, `reference/cli/kagent-agent-session-push*` | 42 | ⬜ | 📄 | — | Mặc định chặn HTTP và mạng nội bộ (`config.push.allowHttp`, `allowPrivateNetworks` = false); ký JWT Ed25519 tuỳ chọn |

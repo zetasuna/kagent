@@ -8,9 +8,11 @@
 ```bash
 ./scripts/kagent-verify.sh
 kubectl -n kagent logs -l app.kubernetes.io/component=controller --tail=200
+kubectl -n kagent logs -l app.kubernetes.io/component=controller --since=5m   # bỏ qua lỗi lúc khởi động
 kubectl -n kagent get events --sort-by=.lastTimestamp | tail -20
-kubectl -n kagent get agents,harnesses -o wide
-kubectl -n kagent describe agent <ten-agent>          # đọc 4 condition: Accepted/ResolvedRefs/Compatible/Ready
+kubectl -n kagent get agents.api.kagent.dev,harnesses.api.kagent.dev
+kubectl -n kagent get agents.api.kagent.dev <ten> -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.message}{"\n"}{end}'
+kagent agent session list                              # cần port-forward controller 8083
 kubectl -n ate-system get pods
 kubectl -n kagent describe workerpool kagent-default
 ```
@@ -25,7 +27,7 @@ kubectl -n kagent describe workerpool kagent-default
 ### Pod atelet / worker gVisor không tạo được
 - **Nguyên nhân:** PodSecurity `baseline` chặn hostPath / capability
 - **Cách sửa:** gán `pod-security.kubernetes.io/enforce=privileged` cho namespace rồi rollout restart
-- **Nguồn:** ❓ docs không nhắc — script luôn gán sẵn nên chưa tái hiện lỗi; xác nhận ở lab 10
+- **Nguồn:** ❓ docs không nhắc — script luôn gán sẵn nên chưa tái hiện được (lab 10)
 
 ### `kubectl ate get actors` → `Unauthenticated desc = invalid bearer token` (✅ lab 10, 2026-11-26)
 - **Triệu chứng:** controller kagent vẫn chạy bình thường (dùng mTLS SPIFFE), nhưng mọi client dùng token
@@ -37,6 +39,14 @@ kubectl -n kagent describe workerpool kagent-default
   `ate-api-server`. Script setup giờ tự nhận diện bằng cách thử tải discovery qua TLS công khai và tự restart khi
   cấu hình đổi; ép tay: `ISSUER_TYPE=in-cluster ./scripts/kagent-setup.sh`.
 - **Nguồn:** `setup/installation` (bước "Determine whether the issuer… internal or external")
+
+### Log controller có `connection refused` tới `kagent-api` / `kagent-tool-server` ngay sau khi cài (✅ 2026-11-26)
+- **Triệu chứng:** ~10 dòng `ERROR "Reconciler error" … discover RemoteMCPServer tools … connection refused` trong
+  khoảng 15 s đầu sau khi pod controller start.
+- **Nguyên nhân:** controller reconcile RemoteMCPServer trước khi MCP server của chính nó (cổng 8083) và pod
+  `kagent-tools` (8084) mở cổng; nó thử lại mỗi ~2 s và hết lỗi đúng lúc hai pod Ready.
+- **Cách sửa:** không cần. Kiểm tra: `kubectl -n kagent get remotemcpservers.api.kagent.dev` → cả hai `ACCEPTED=True`;
+  lỗi còn xuất hiện **sau** khi pod Ready mới đáng xem. `kagent-verify.sh` chỉ xét log sau thời điểm Ready.
 
 ### Còn ClusterTrustBundle `*.ate.dev` sau khi gỡ (✅ lab 10)
 - **Nguyên nhân:** podcert controller tạo ClusterTrustBundle cho các signer của Substrate, không có ownerReference
@@ -68,9 +78,17 @@ kubectl -n kagent describe workerpool kagent-default
 
 ## Agent / Model
 
-### Agent `Compatible=False`, reason `UnsupportedConfiguration` (📄)
-- **Nguyên nhân:** ModelConfig dùng provider mà harness không hỗ trợ (ví dụ Gemini trên `claude`/`codex`)
-- **Cách sửa:** đổi harness hoặc provider — bảng ở `agents/agent-harness#model-provider-support`
+### Agent `ResolvedRefs=False … resolve ModelConfig "kagent/<tên>": not found` (✅ lab 11, 2026-11-29)
+- **Nguyên nhân:** Agent/AgentTemplate được apply trước ModelConfig mà nó tham chiếu (ví dụ chạy `02-agents.yaml`
+  của lab 11 mà chưa chạy `01-modelconfig-viet-tay.yaml`); `Compatible`, `Ready` bị chặn theo.
+- **Cách sửa:** apply ModelConfig còn thiếu — **không cần tạo lại Agent**: controller tự reconcile, Agent `Ready=True`
+  sau ~5 s (đã thử). Secret thiếu thì báo tương tự với `secret <tên> not found`.
+
+### Agent `Compatible=False`, reason `UnsupportedConfiguration` (✅ lab 11)
+- **Triệu chứng:** `Codex does not support ModelConfig provider "Gemini"`, `Claude does not support…`, hoặc
+  `Codex OpenAI requires openAI.apiFormat responses`.
+- **Nguyên nhân:** ModelConfig dùng provider mà harness không hỗ trợ (Gemini chỉ chạy trên `kagent`/`byo`).
+- **Cách sửa:** đổi sang Harness `kagent-default` — bảng ở `agents/agent-harness#model-provider-support`
 
 ### Agent trả lời `Error 404 … models/gemini-2.5-flash is no longer available to new users` (✅ lab 10)
 - **Nguyên nhân:** Google ngừng cấp `gemini-2.5-flash` cho project mới (11/2026); model vẫn hiện trong danh sách
@@ -97,6 +115,13 @@ kubectl -n kagent describe workerpool kagent-default
   Gemini không có `/responses`.
 - **Cách sửa:** dùng provider có Responses API (OpenAI, Azure…) hoặc gateway dịch được; harness `kagent` thì dùng
   `/chat/completions` bình thường.
+
+### `kagent agent session delete --force` lỗi `session has an active checkpoint or idle lifecycle operation` (✅ lab 11, 2026-11-29)
+- **Triệu chứng:** `Error: delete Session: work is active or pending; stop active turns or use --force … resource
+  conflict` — dù đã có `--force`; Session còn nằm lại `READY` trong `kagent agent session list`.
+- **Nguyên nhân:** ngay sau một lượt, Session đang chạy thao tác vòng đời (suspend/checkpoint của Actor); xoá xung
+  đột với thao tác đó. Thông báo lỗi gợi ý `--force` là gây hiểu nhầm.
+- **Cách sửa:** đợi vài giây rồi xoá lại (lab 11 dùng hàm `del` thử 5 lần, cách 2 s; verify cũng thử lại).
 
 ### Sửa AgentTemplate nhưng agent vẫn trả lời như cũ (📄)
 - **Nguyên nhân:** Session ghim revision lúc tạo

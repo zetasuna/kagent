@@ -2,6 +2,20 @@
 
 > Mới nhất ở trên cùng. Mỗi buổi: đã làm gì · thấy gì · câu hỏi mở · việc tiếp theo.
 
+## 2026-11-29 — chạy lại lab 10, lab 11 và rà tài liệu liên quan
+- **Lab 10** (đúng lệnh trong README): cleanup 54 s (còn 2 agent lab 11 sót) → setup 97 s → chạy lại 41 s →
+  verify + smoke 91 OK / 0 FAIL. Không phải sửa script.
+- **Lab 11**: README chỉ có bảng tóm tắt; trên cluster còn `02-agents.yaml` đã apply mà thiếu `01` → `lab11-flash`
+  `ResolvedRefs=False` suốt 2,5 ngày. Đã viết lại "Các bước" thành lệnh chạy được theo thứ tự + "Mong đợi", rồi chạy
+  nguyên văn: A–E ra đúng kết quả cũ.
+- **Mới thấy:** xoá Session ngay sau một lượt bị từ chối kể cả `--force` (`active checkpoint or idle lifecycle
+  operation`) → thêm hàm `del` thử lại; Agent thiếu ModelConfig **tự hồi phục** ~5 s sau khi ModelConfig được tạo;
+  `gemini-3.8-flash` vẫn 503 lúc đầu.
+- **Upstream:** kagent mới nhất vẫn v1.0.1; PR #3752, #3435 vẫn mở → kết luận cũ còn đúng.
+- **Tài liệu đã sửa:** docs/03 (bước 0, số đo, mục verify/cleanup), docs/05 (credential, egress, Actor JWT),
+  troubleshooting (+4 mục), ma trận SE-01, UC02, template lab, README.
+- **Hiện trạng cluster:** kagent 1.0.1 đang cài (sạch, chỉ còn `default-model-config`).
+
 ## 2026-11-26 (buổi 4) — lab 11: ModelConfig và ModelProviderConfig
 - **Đã làm:** cài lại (86 s, không phải sửa script), 5 thí nghiệm A–E, ghi lab 11 + evidence, dọn tài nguyên.
 - **Thấy gì:**

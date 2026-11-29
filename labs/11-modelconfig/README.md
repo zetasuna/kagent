@@ -1,6 +1,6 @@
 # Lab 11 — ModelConfig và ModelProviderConfig
 
-> Trạng thái: ✅ xong (trừ prompt caching — không có key Anthropic) · Ngày: 2026-11-26 · Phiên bản: kagent 1.0.1 / Substrate 1.0.1 · Harness: `kagent` (+ `codex`, `claude` để thử ràng buộc) · Model: Gemini
+> Trạng thái: ✅ xong (trừ prompt caching — không có key Anthropic) · Ngày: 2026-11-26 (chạy lại theo đúng các lệnh dưới đây 2026-11-29) · Phiên bản: kagent 1.0.1 / Substrate 1.0.1 · Harness: `kagent` (+ `codex`, `claude` để thử ràng buộc) · Model: Gemini
 
 ## Mục tiêu
 - Cấu hình Gemini qua `providers.default` của chart và qua ModelConfig viết tay
@@ -30,20 +30,99 @@ ID trong [`danh-gia/ma-tran-tinh-nang.md`](../../danh-gia/ma-tran-tinh-nang.md):
 - GitHub kagent-dev/kagent: PR #3494, #3423, #3752
 
 ## Chuẩn bị
-- Lab 10 xong; cài bằng `scripts/kagent-setup.sh` (`default-model-config` = Gemini `gemini-3.5-flash-lite`)
-- Port-forward controller: `kubectl -n kagent port-forward svc/kagent-controller 18090:8083`
-- CLI: `kagent agent session create|invoke|delete ... --api-url http://127.0.0.1:18090 --gateway-url http://127.0.0.1:18090`
+- Lab 10 xong: kagent đã cài bằng `scripts/kagent-setup.sh`, `./scripts/kagent-verify.sh` ra `FAIL: 0`
+  (`default-model-config` = Gemini `gemini-3.5-flash-lite`). Chỉ cần key Gemini.
+- **Terminal 1** — mở đường tới controller, để chạy suốt lab (CLI mặc định gọi `http://localhost:8083`):
+  ```bash
+  kubectl -n kagent port-forward svc/kagent-controller 8083:8083
+  ```
+- **Terminal 2** — mọi lệnh bên dưới chạy ở đây, từ thư mục gốc repo:
+  ```bash
+  cd ~/kagent
+  M=labs/11-modelconfig/manifests
+  # Xoá Session — thử lại vì ngay sau một lượt, Session còn bận suspend/checkpoint
+  # (lỗi "session has an active checkpoint or idle lifecycle operation", kể cả với --force)
+  del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+  # Hỏi agent một câu trong Session mới, rồi xoá Session
+  ask() { local sid; sid=$(kagent agent session create --agent "$1" -o json | jq -r '.session.id'); kagent agent invoke --session "$sid" --task "$2"; del "$sid"; }
+  ```
 
 ## Các bước
-| Thí nghiệm | Manifest | Làm gì |
-|---|---|---|
-| A | [01](manifests/01-modelconfig-viet-tay.yaml), [02](manifests/02-agents.yaml) | 2 agent giống nhau, khác ModelConfig (mặc định vs viết tay `gemini-3.8-flash`) |
-| B | [02](manifests/02-agents.yaml) | Đọc ActorTemplate và egress policy bằng `kubectl ate get actor-template|egress-policy -o json`; nhờ agent in env (chỉ hash) |
-| C | [03](manifests/03-cel-tu-choi.yaml) | `kubectl apply --dry-run=server` 4 ModelConfig sai |
-| D | [04](manifests/04-sai-luc-chay.yaml) | Secret không tồn tại, tên model sai, Gemini trên codex/claude |
-| E | [05](manifests/05-modelproviderconfig.yaml), [06](manifests/06-openai-compat.yaml) | ModelProviderConfig; Gemini qua endpoint tương thích OpenAI trên harness kagent/codex |
+Chạy **theo đúng thứ tự** — bước sau dùng tài nguyên của bước trước (02 cần ModelConfig ở 01; 04 dùng template `lab11-lite` ở 02).
+
+### A — ModelConfig mặc định và viết tay
+```bash
+kubectl apply -f $M/01-modelconfig-viet-tay.yaml        # ModelConfig lab11-gemini-flash (gemini-3.8-flash) — PHẢI trước 02
+kubectl apply -f $M/02-agents.yaml                      # 2 agent: lab11-lite (mặc định), lab11-flash (viết tay)
+kubectl -n kagent get modelconfigs.api.kagent.dev       # 2 dòng, đều provider Gemini
+kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab11-lite agents.api.kagent.dev/lab11-flash --timeout=300s
+ask lab11-lite  "In one sentence: what does a Kubernetes ReplicaSet do?"
+ask lab11-flash "In one sentence: what does a Kubernetes ReplicaSet do?"
+```
+Mong đợi: hai agent `condition met`; `lab11-lite` trả lời một câu. `lab11-flash` có thể lỗi
+`Error 503 … high demand` (Google quá tải) — runtime không tự thử lại; chạy lại lệnh `ask`.
+
+### B — API key không vào Actor
+```bash
+# 1. Cấu hình runtime: biến môi trường trong ActorTemplate của lab11-lite
+T=$(kubectl ate get actor-template --atespace kagent | awk '$2 ~ /^lab11-lite-/ {print $2; exit}')
+kubectl ate get actor-template "$T" --atespace kagent -o json | jq -r '.. | objects | select(.name? == "GOOGLE_API_KEY") | .value'
+# 2. Egress policy của Actor: đích được phép và header được chèn
+SID=$(kagent agent session create --agent lab11-lite -o json | jq -r '.session.id')
+kubectl ate get egress-policy "session-$SID" --atespace kagent -o json \
+  | jq -r '.rules[] | (.http // .https) | "\(.hostnames | join(",")) -> \([.effects.replaceHeaders[]? | .header + " <- " + (.credentialUri // "actorJwt")] | join("; "))"'
+# 3. Bên trong sandbox: nhờ agent in 12 ký tự đầu của biến (đủ phân biệt, không lộ cả key nếu có)
+kagent agent invoke --session "$SID" --task "Run this exact shell command with your bash tool and return only its raw output: printenv GOOGLE_API_KEY | head -c 12"
+del "$SID"
+```
+Mong đợi: (1) `kagent-credential-injected`; (2) đúng 2 dòng — `kagent-controller…` ← `actorJwt` và
+`generativelanguage.googleapis.com -> x-goog-api-key <- ate-secret://…/kagent-gemini/GOOGLE_API_KEY`;
+(3) `kagent-crede` (đầu của placeholder), **không phải** `AIza…`.
+`kubectl ate` in thêm `Warning: no --token-file given; acting as the shared identity …` — vô hại.
+
+### C — Ràng buộc CEL (không tạo gì)
+```bash
+kubectl apply --dry-run=server -f $M/03-cel-tu-choi.yaml
+```
+Mong đợi: 4 dòng `is invalid` — `tokenPassthrough must be false…`, `provider.openAI must be nil…`,
+`apiKeySecret must be set…`, `at most one of the fields in [actorJwt apiKeySecret tokenPassthrough]…`.
+
+### D — Sai lúc reconcile, lúc chạy, và harness không hợp
+```bash
+kubectl apply -f $M/04-sai-luc-chay.yaml
+sleep 20
+kubectl -n kagent get agents.api.kagent.dev
+for a in lab11-secret-khong-co lab11-gemini-tren-codex lab11-gemini-tren-claude; do
+  echo "== $a"; kubectl -n kagent get agents.api.kagent.dev $a -o jsonpath='{range .status.conditions[?(@.status=="False")]}{.type}: {.message}{"\n"}{end}'
+done
+ask lab11-model-khong-co "Say hi"
+```
+Mong đợi: 3 agent `READY=False` — `secret secret-khong-ton-tai not found`;
+`Codex does not support ModelConfig provider "Gemini"`; `Claude does not support…`.
+`lab11-model-khong-co` lại `READY=True`, chỉ khi hỏi mới lỗi `404 … models/gemini-khong-ton-tai is not found`.
+
+### E — ModelProviderConfig và endpoint tương thích OpenAI
+```bash
+sed 's/type: OpenAI/type: Gemini/' $M/05-modelproviderconfig.yaml | kubectl apply --dry-run=server -f -
+kubectl apply -f $M/05-modelproviderconfig.yaml
+sleep 60
+kubectl -n kagent get modelproviderconfigs.api.kagent.dev
+kubectl apply -f $M/06-openai-compat.yaml
+kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab11-openai-compat agents.api.kagent.dev/lab11-openai-responses-codex --timeout=300s
+kubectl -n kagent get agents.api.kagent.dev lab11-openai-compat-codex -o jsonpath='{.status.conditions[?(@.type=="Compatible")].message}{"\n"}'
+ask lab11-openai-compat "Reply with exactly: pong"
+ask lab11-openai-responses-codex "Reply with exactly: pong"
+```
+Mong đợi: `type: Gemini` bị từ chối (`only OpenAI-compatible discovery is supported`); ModelProviderConfig
+có cột `MODELS`, `READY` **trống** (chưa có phần xử lý ở 1.0.1); `Codex OpenAI requires openAI.apiFormat responses`;
+`lab11-openai-compat` trả lời `pong`; agent codex lỗi `404 … /v1beta/openai/responses`.
 
 ## Kết quả
+
+> **Chạy lại 2026-11-29** theo đúng các lệnh ở mục "Các bước" ([evidence](evidence/2026-11-29-chay-lai.txt)): A–E cho
+> cùng kết quả. Phát hiện thêm: **xoá Session ngay sau một lượt bị từ chối kể cả với `--force`**
+> (`session has an active checkpoint or idle lifecycle operation: resource conflict`) → Session bị sót nếu không
+> thử lại; hàm `del` ở mục Chuẩn bị xử lý việc này. `gemini-3.8-flash` lại lỗi 503 ở lượt đầu, lượt sau thì trả lời.
 
 **A — ModelConfig** ([evidence](evidence/2026-11-26-a-modelconfig.txt)). Cả hai được chấp nhận và agent Ready (4,2 s và 0,16 s).
 `gemini-3.5-flash-lite` trả lời ổn định; `gemini-3.8-flash` 4 lần thì 2 lần lỗi 503 "high demand", 1 lần chờ quá 300 s,
@@ -113,16 +192,17 @@ Theo [`danh-gia/tieu-chi.md`](../../danh-gia/tieu-chi.md).
 
 | Đo gì | Cách đo | Số lần | Kết quả | Môi trường |
 |---|---|---|---|---|
-| Agent Ready (golden snapshot) | `kubectl wait --for=condition=Ready` | 4 | 4,2 s · 4,5 s · 0,16 s · 0,16 s (hai lần sau có vẻ dùng lại snapshot) | worker gVisor homelab |
+| Agent Ready (golden snapshot) | `kubectl wait --for=condition=Ready` | 5 | 4,2 s · 4,5 s · 0,16 s · 0,16 s (hai lần sau có vẻ dùng lại snapshot); 29/11: 2 agent cùng chờ 10,8 s | worker gVisor homelab |
 | Một lượt hỏi `gemini-3.5-flash-lite` | CLI `invoke` | 1 | 8,6 s | |
 | Lượt lỗi do tên model sai (404) | CLI `invoke` | 1 | 1,5 s | lỗi trả về nhanh |
 | Một lượt hỏi qua endpoint OpenAI-compat | CLI `invoke` | 1 | 2,1 s | |
-| Một lượt hỏi `gemini-3.8-flash` | CLI `invoke` | 4 | 108 s; 3 lần lỗi (503 ×2, quá 300 s) | thời điểm Google quá tải |
+| Một lượt hỏi `gemini-3.8-flash` | CLI `invoke` | 6 | 2 lần trả lời (108 s; lần 29/11 không đo); 4 lần lỗi (503 ×3, quá 300 s ×1) | Google quá tải ở cả hai ngày |
 
 ## Rút ra
 - Ma trận: MD-01, MD-02, MD-03, MD-04, MD-05 (❌), MD-06, MD-07 (⏭️), AG-08, EG-01, RT-10
 - [`docs/troubleshooting.md`](../../docs/troubleshooting.md): 503 không retry, tên model sai, ModelProviderConfig không chạy, codex + `/responses`
 - [`danh-gia/ket-luan.md`](../../danh-gia/ket-luan.md): H5 ✅; thêm H13 (ModelProviderConfig chưa chạy)
+- Xoá Session ngay sau lượt hỏi cần thử lại (Session còn bận suspend/checkpoint) → ghi vào troubleshooting, ma trận SE-01
 - Lab 31: harness codex chạy được về cơ chế, nhưng cần provider có Responses API (OpenAI, hoặc gateway dịch được — thử ở lab 44)
 
 ## Câu hỏi mở
@@ -132,5 +212,7 @@ Theo [`danh-gia/tieu-chi.md`](../../danh-gia/tieu-chi.md).
 
 ## Dọn dẹp
 ```bash
-kubectl delete -f labs/11-modelconfig/manifests/ --ignore-not-found
+kubectl delete -f $M/ --ignore-not-found     # xoá mọi agent, template, ModelConfig, ModelProviderConfig của lab
+kubectl -n kagent get agents.api.kagent.dev   # mong đợi: No resources found
+# Đóng port-forward ở terminal 1 (Ctrl-C)
 ```

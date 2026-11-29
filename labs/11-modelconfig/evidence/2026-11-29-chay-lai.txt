@@ -1,0 +1,32 @@
+# Lab 11 — chạy lại 2026-11-29 đúng các lệnh trong README (zsh, port-forward 8083, CLI mặc định)
+
+## Phát hiện mới: xoá Session ngay sau một lượt bị từ chối (kể cả --force)
+$ kagent agent session delete <sid> --force      # chạy ngay sau `kagent agent invoke`
+Error: delete Session: work is active or pending; stop active turns or use --force, and retry any pending
+lifecycle operation: rpc error: code = Aborted desc = begin Session operation: session has an active
+checkpoint or idle lifecycle operation: resource conflict
+-> Session bị sót (2 Session READY); thử lại sau vài giây thì xoá được. README đã thêm hàm `del` (thử lại 5 lần).
+
+## A
+- lab11-lite + lab11-flash: `condition met` sau 10,8 s (cả hai).
+- Lượt 1: lab11-lite trả lời; lab11-flash (gemini-3.8-flash): Error 503 UNAVAILABLE "high demand".
+- Lượt 2 (sau khi sửa hàm ask): cả hai trả lời; 0 Session còn sót.
+
+## B
+- ActorTemplate: GOOGLE_API_KEY = kagent-credential-injected
+- Egress policy:
+    kagent-controller.kagent.svc.cluster.local -> authorization <- actorJwt
+    generativelanguage.googleapis.com -> x-goog-api-key <- ate-secret://k8s.io/default/kagent/kagent-gemini/GOOGLE_API_KEY
+- Trong sandbox: `printenv GOOGLE_API_KEY | head -c 12` -> kagent-crede
+- kubectl ate in thêm: "Warning: no --token-file given; acting as the shared identity system:serviceaccount:ate-system:ate-client" (vô hại)
+
+## C — 4 lỗi `is invalid`, đúng như lần 26/11
+## D — lab11-secret-khong-co, lab11-gemini-tren-codex, lab11-gemini-tren-claude READY=False (đúng thông báo);
+##     lab11-model-khong-co READY=True, khi hỏi: 404 models/gemini-khong-ton-tai is not found
+## E — type Gemini bị từ chối; ModelProviderConfig sau 60 s: MODELS/READY trống, status rỗng;
+##     codex thiếu apiFormat: "Codex OpenAI requires openAI.apiFormat responses";
+##     lab11-openai-compat: "pong"; codex + /responses: 404
+
+## Upstream lúc chạy lại
+- kagent mới nhất vẫn v1.0.1 (v0.10.7 ra 23/11 cho dòng cũ); substrate có v1.1.0-alpha1
+- PR #3752 (ModelProviderConfig) và #3435 (skill git/S3) vẫn open

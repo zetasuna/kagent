@@ -19,13 +19,19 @@ Lấy từ ma trận/use case. Sau lab, đổi mức bằng chứng: 📄 → �
 - Đường dẫn trong `upstream/1.0.1/docs/` (link: [`docs-index.md`](../../upstream/1.0.1/docs-index.md))
 
 ## Chuẩn bị
-- Điều kiện trước (đã cài kagent bằng `scripts/kagent-setup.sh`, values cần bật...)
+- Điều kiện trước (đã cài kagent bằng `scripts/kagent-setup.sh`, `kagent-verify.sh` ra `FAIL: 0`, values cần bật...)
+- Chỉ dùng Gemini; bước nào cần provider khác thì ghi ⏭️ và lý do
+- Terminal 1 (nếu cần CLI): `kubectl -n kagent port-forward svc/kagent-controller 8083:8083`
 
 ## Các bước
-1. ...
-   ```bash
-   kubectl apply -f manifests/...
-   ```
+Mỗi bước: **lệnh copy-paste chạy được**, đúng thứ tự phụ thuộc (ghi rõ bước nào cần tài nguyên của bước trước),
+và **Mong đợi** ngay sau đó (output hoặc condition cụ thể). Chạy thử nguyên văn trước khi ghi kết quả.
+
+### A — ...
+```bash
+kubectl apply -f labs/NN-ten-lab/manifests/01-....yaml
+```
+Mong đợi: ...
 
 ## Kết quả
 - Quan sát thực tế; lưu output/log/ảnh vào `evidence/` và trỏ tới đây

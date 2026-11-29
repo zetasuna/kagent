@@ -1,6 +1,6 @@
 # Lab 10 — Cài đặt: Helm và CLI
 
-> Trạng thái: 🔄 phần Helm xong, chưa so sánh `kagent install` · Ngày: 2026-11-26 · Phiên bản: kagent 1.0.1 / Substrate 1.0.1 · Harness: `kagent` · Model: Gemini `gemini-3.5-flash-lite`
+> Trạng thái: 🔄 phần Helm xong, chưa so sánh `kagent install` · Ngày: 2026-11-26 (chạy lại 2026-11-29) · Phiên bản: kagent 1.0.1 / Substrate 1.0.1 · Harness: `kagent` · Model: Gemini `gemini-3.5-flash-lite`
 
 ## Mục tiêu
 - Cài bằng `scripts/kagent-setup.sh` (Helm) và ghi lại: thời gian, số thành phần, tài nguyên tiêu thụ khi rảnh
@@ -60,6 +60,15 @@ Vòng xác nhận (log đầy đủ trong `evidence/`):
 | verify + smoke test | 91 OK · 0 WARN · 0 FAIL | [xn3](evidence/2026-11-26-xn3-verify-smoke.log) |
 | cleanup | sạch (quét độc lập cũng sạch) | [xn4](evidence/2026-11-26-xn4-cleanup.log) |
 
+Chạy lại 2026-11-29 đúng các lệnh ở mục "Các bước", từ bản cài cũ còn sót 2 agent của lab 11 — không phải sửa gì:
+
+| Bước | Kết quả | Evidence |
+|---|---|---|
+| cleanup (còn agent sót) | sạch, 54 s | [r2-cleanup](evidence/2026-11-29-r2-cleanup.log) |
+| setup trên cluster trống | EXIT=0, 97 s | [r2-setup](evidence/2026-11-29-r2-setup-cluster-trong.log) |
+| setup chạy lại | EXIT=0, 41 s | [r2-setup-chay-lai](evidence/2026-11-29-r2-setup-chay-lai.log) |
+| verify + smoke test | 91 OK · 0 WARN · 0 FAIL | [r2-verify](evidence/2026-11-29-r2-verify-smoke.log) |
+
 Lỗi gặp trong quá trình (đã sửa trong script, chi tiết ở [`docs/troubleshooting.md`](../../docs/troubleshooting.md)):
 user namespace bị tắt trên Talos · nhận diện issuer sai · `helm list -a` không còn ở Helm 4 · model Gemini bị
 ngừng · ClusterTrustBundle sót · restart controller thừa khi cài mới · `pipefail` + `grep -q` trong verify.
@@ -101,14 +110,14 @@ Theo [`danh-gia/tieu-chi.md`](../../danh-gia/tieu-chi.md) — chỉ cho **cài/g
 
 | Đo gì | Cách đo | Số lần | Kết quả | Môi trường |
 |---|---|---|---|---|
-| Cài trên cluster trống (6 chart) | `kagent-setup.sh` | 3 | 140 s · 108 s · 105 s | 3 node Talos, worker ~3 CPU / 3 GB |
-| Chạy lại setup | `kagent-setup.sh` lần 2 | 3 | 60 s · 51 s · 54 s | như trên |
-| Gỡ cài đặt | `kagent-cleanup.sh -y` | 3 | 55 s · 54 s; 120 s khi `PURGE_NODE_DATA` | như trên |
-| Agent Ready (dựng golden snapshot) | smoke test | 4 | 9,6 – 18,9 s | Harness `kagent-default` |
-| Tạo Session | smoke test | 4 | 96 – 124 ms | |
-| Suspend sau một lượt | smoke test (`kubectl ate`) | 2 | 89 ms · 1 174 ms | |
+| Cài trên cluster trống (6 chart) | `kagent-setup.sh` | 4 | 140 s · 108 s · 105 s · 97 s | 3 node Talos, worker ~3 CPU / 3 GB |
+| Chạy lại setup | `kagent-setup.sh` lần 2 | 4 | 60 s · 51 s · 54 s · 41 s | như trên |
+| Gỡ cài đặt | `kagent-cleanup.sh -y` | 4 | 55 s · 54 s · 54 s; 120 s khi `PURGE_NODE_DATA` | như trên |
+| Agent Ready (dựng golden snapshot) | smoke test | 5 | 9,6 – 20,0 s | Harness `kagent-default` |
+| Tạo Session | smoke test | 5 | 96 – 124 ms | |
+| Suspend sau một lượt | smoke test (`kubectl ate`) | 3 | 85 ms · 89 ms · 1 174 ms | |
 | Restore của Substrate | log `Restore timing breakdown` | 2 | ~0,16 s (sandbox 18 ms, app 20 ms, wakeup 96 ms) | [evidence](evidence/2026-11-26-do-tre.txt) |
-| Một lượt hỏi (model qua egress) | smoke test + log egress | 6 | 1,6 – 2,3 s bình thường; 48 s, 54 s, 106 s khi API Gemini treo | gọi thẳng Gemini cũng treo 1/3 lần |
+| Một lượt hỏi (model qua egress) | smoke test + log egress | 8 | 1,3 – 2,3 s bình thường; 48 s, 54 s, 106 s khi API Gemini treo | gọi thẳng Gemini cũng treo 1/3 lần |
 | Cache trên node | `talosctl usage /var/lib/ate` | 1 | ~480 MB trên node chạy worker | |
 | Tài nguyên khi rảnh | — | — | chưa đo (cluster không có metrics-server) | |
 
