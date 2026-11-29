@@ -1,0 +1,15 @@
+# Một agent đơn giản để thử vòng đời Session (template inline, Harness kagent-default, Gemini).
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab14-agent
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Agent thu vong doi Session cua lab 14
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You are a concise assistant. Answer in one short sentence.
+  harnessRef:
+    name: kagent-default
