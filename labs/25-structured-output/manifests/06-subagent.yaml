@@ -1,0 +1,43 @@
+# Agent gốc có schema chuyển lượt cho subagent → docs: task lỗi "root agent produced no result artifact".
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab25-chuyen-gia
+  namespace: kagent
+spec:
+  description: Tra loi cau hoi lich su.
+  modelConfig:
+    name: default-model-config
+  systemPrompt: You answer history questions in one sentence, plain text.
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-goc
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Goc co schema, chuyen cau hoi lich su cho subagent
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |
+        Hand every history question to the historian. For arithmetic, answer yourself
+        with JSON that has an integer answer and a one-sentence explanation.
+      outputSchema:
+        type: object
+        properties:
+          answer:
+            type: integer
+          explanation:
+            type: string
+        required: [answer, explanation]
+        additionalProperties: false
+      tools:
+        - subAgent:
+            name: historian
+            description: Answers history questions.
+            templateRef:
+              name: lab25-chuyen-gia
+  harnessRef:
+    name: kagent-default

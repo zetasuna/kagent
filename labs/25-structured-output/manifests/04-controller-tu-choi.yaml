@@ -1,0 +1,194 @@
+# Chín agent qua được API nhưng controller phải từ chối schema (Compatible/ResolvedRefs=False). Model: gemini-*.
+---
+# oneOf khong nam trong portable profile
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-oneof
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "oneOf khong nam trong portable profile"
+      modelConfig:
+        name: default-model-config
+      systemPrompt: Reply with JSON.
+      outputSchema:
+        type: object
+        properties:
+          v:
+            oneOf:
+              - type: string
+              - type: integer
+  harnessRef:
+    name: kagent-default
+---
+# Tu khoa kiem tra minimum
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-minimum
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "Tu khoa kiem tra minimum"
+      modelConfig:
+        name: default-model-config
+      systemPrompt: Reply with JSON.
+      outputSchema:
+        type: object
+        properties:
+          n:
+            type: integer
+            minimum: 0
+  harnessRef:
+    name: kagent-default
+---
+# Goc schema la array
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-goc-mang
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "Goc schema la array"
+      modelConfig:
+        name: default-model-config
+      systemPrompt: Reply with JSON.
+      outputSchema:
+        type: array
+        items:
+          type: string
+  harnessRef:
+    name: kagent-default
+---
+# Gemini: property chi co enum, khong co type
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-gemini-enum
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "Gemini: property chi co enum, khong co type"
+      modelConfig:
+        name: default-model-config
+      systemPrompt: Reply with JSON.
+      outputSchema:
+        type: object
+        properties:
+          muc:
+            enum: [thap, cao]
+  harnessRef:
+    name: kagent-default
+---
+# Gemini: property dung anyOf (portable profile cho phep)
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-gemini-anyof
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "Gemini: property dung anyOf (portable profile cho phep)"
+      modelConfig:
+        name: default-model-config
+      systemPrompt: Reply with JSON.
+      outputSchema:
+        type: object
+        properties:
+          v:
+            anyOf:
+              - type: string
+              - type: integer
+  harnessRef:
+    name: kagent-default
+---
+# Gemini: array khong co items
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-gemini-items
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "Gemini: array khong co items"
+      modelConfig:
+        name: default-model-config
+      systemPrompt: Reply with JSON.
+      outputSchema:
+        type: object
+        properties:
+          tags:
+            type: array
+  harnessRef:
+    name: kagent-default
+---
+# Strict: object thieu additionalProperties false
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-strict
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "Strict: object thieu additionalProperties false"
+      modelConfig:
+        name: default-model-config
+      systemPrompt: Reply with JSON.
+      outputSchemaStrict: true
+      outputSchema:
+        type: object
+        properties:
+          a:
+            type: string
+        required: [a]
+  harnessRef:
+    name: kagent-default
+---
+# Harness codex khong ho tro structured output
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-codex
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "Harness codex khong ho tro structured output"
+      modelConfig:
+        name: default-model-config
+      systemPrompt: Reply with JSON.
+      outputSchema:
+        type: object
+        properties:
+          a:
+            type: string
+  harnessRef:
+    name: codex-default
+---
+# ConfigMap thieu key
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-thieu-key
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "ConfigMap thieu key"
+      modelConfig:
+        name: default-model-config
+      systemPrompt: Reply with JSON.
+      outputSchemaFrom:
+        name: lab25-schemas
+        key: khong-co-key-nay
+  harnessRef:
+    name: kagent-default

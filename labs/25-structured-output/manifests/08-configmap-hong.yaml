@@ -1,0 +1,15 @@
+# Phiên bản 3 hỏng (oneOf ngoài portable profile). Docs: Session mới vẫn chạy bằng revision tốt gần nhất.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab25-schemas
+  namespace: kagent
+data:
+  arithmetic-answer: |-
+    {
+      "type": "object",
+      "properties": {
+        "answer": {"oneOf": [{"type": "integer"}, {"type": "string"}]}
+      },
+      "required": ["answer"]
+    }

@@ -1,0 +1,18 @@
+# Phiên bản 2 của schema trong ConfigMap: thêm trường bắt buộc "unit". Ghi đè lên 02.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab25-schemas
+  namespace: kagent
+data:
+  arithmetic-answer: |-
+    {
+      "type": "object",
+      "properties": {
+        "answer": {"type": "integer"},
+        "unit": {"type": "string"},
+        "explanation": {"type": "string"}
+      },
+      "required": ["answer", "unit", "explanation"],
+      "additionalProperties": false
+    }

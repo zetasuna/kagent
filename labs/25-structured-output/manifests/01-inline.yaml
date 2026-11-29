@@ -1,0 +1,34 @@
+# Schema inline (ví dụ của docs agents/structured-output), Harness kagent-default.
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab25-so-hoc
+  namespace: kagent
+spec:
+  description: Tra loi phep tinh bang JSON.
+  modelConfig:
+    name: default-model-config
+  systemPrompt: Answer arithmetic questions. Reply with JSON that has an integer answer and a one-sentence explanation.
+  outputSchema:
+    type: object
+    properties:
+      answer:
+        type: integer
+      explanation:
+        type: string
+    required:
+      - answer
+      - explanation
+    additionalProperties: false
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-so-hoc
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab25-so-hoc
+  harnessRef:
+    name: kagent-default

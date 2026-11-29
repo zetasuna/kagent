@@ -1,0 +1,29 @@
+# Hai AgentTemplate mà API server phải từ chối. Chỉ dùng với: kubectl apply --dry-run=server -f 03-api-tu-choi.yaml
+---
+# 1. Đặt cả outputSchema lẫn outputSchemaFrom
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab25-hai-nguon
+  namespace: kagent
+spec:
+  modelConfig:
+    name: default-model-config
+  systemPrompt: x
+  outputSchema:
+    type: object
+  outputSchemaFrom:
+    name: lab25-schemas
+    key: arithmetic-answer
+---
+# 2. Bật strict mà không có schema
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab25-strict-rong
+  namespace: kagent
+spec:
+  modelConfig:
+    name: default-model-config
+  systemPrompt: x
+  outputSchemaStrict: true

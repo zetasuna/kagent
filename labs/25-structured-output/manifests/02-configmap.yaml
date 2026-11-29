@@ -1,0 +1,35 @@
+# Schema để trong ConfigMap (giá trị phải là JSON), agent tham chiếu bằng outputSchemaFrom.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab25-schemas
+  namespace: kagent
+data:
+  arithmetic-answer: |-
+    {
+      "type": "object",
+      "properties": {
+        "answer": {"type": "integer"},
+        "explanation": {"type": "string"}
+      },
+      "required": ["answer", "explanation"],
+      "additionalProperties": false
+    }
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-chia-se
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Schema tu ConfigMap
+      modelConfig:
+        name: default-model-config
+      systemPrompt: Answer arithmetic questions. Reply with JSON that has an integer answer and a one-sentence explanation.
+      outputSchemaFrom:
+        name: lab25-schemas
+        key: arithmetic-answer
+  harnessRef:
+    name: kagent-default

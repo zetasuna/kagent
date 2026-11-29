@@ -1,0 +1,28 @@
+# Schema có pattern: runtime kiểm câu trả lời; prompt cố tình đẩy model trả sai pattern.
+# Docs: với Gemini, câu trả lời đi qua tool set_model_response và được publish TRƯỚC khi kiểm.
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab25-ticket
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Tao ticket theo schema co pattern
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |
+        You create tickets. Reply with JSON {"ticket": ..., "summary": ...}.
+        Use exactly the ticket ID that the user gives you, unchanged.
+      outputSchema:
+        type: object
+        properties:
+          ticket:
+            type: string
+            pattern: "^OPS-[0-9]+$"
+          summary:
+            type: string
+        required: [ticket, summary]
+        additionalProperties: false
+  harnessRef:
+    name: kagent-default
