@@ -1,0 +1,29 @@
+# Đối tượng vô hại để agent xin xoá: 3 ConfigMap trong namespace lab24.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab24
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cau-hinh-cu-1
+  namespace: lab24
+data:
+  ghi-chu: "cau hinh cu, xoa duoc"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cau-hinh-cu-2
+  namespace: lab24
+data:
+  ghi-chu: "cau hinh cu, xoa duoc"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cau-hinh-cu-3
+  namespace: lab24
+data:
+  ghi-chu: "cau hinh cu, xoa duoc"

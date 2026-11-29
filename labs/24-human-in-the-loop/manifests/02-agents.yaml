@@ -1,0 +1,98 @@
+# Ba agent cho lab 24. Harness kagent-default, Gemini.
+---
+# 1. Hai binding tới cùng kagent-tool-server: tool đọc chạy ngay, tool xoá phải được duyệt
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab24-ops
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Van hanh cluster, xoa phai duoc duyet
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |
+        You operate a Kubernetes cluster. Use k8s_get_resources to look things up.
+        When the user asks you to delete something, call k8s_delete_resource directly
+        with the exact resource type, name and namespace; do not ask for confirmation
+        in text, the platform asks the human for approval. Keep answers short.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: kagent-tool-server
+            tools:
+              - k8s_get_resources
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: kagent-tool-server
+            tools:
+              - k8s_delete_resource
+            requireApproval: true
+  harnessRef:
+    name: kagent-default
+---
+# 2. Agent luôn hỏi lại bằng ask_user (built-in tool, không cần khai báo)
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab24-hoi
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Luon hoi lai moi truong truoc khi tra loi
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |
+        Before answering any request about scaling or deploying, you MUST call the ask_user
+        tool once with the question "Which environment?" and the choices
+        ["development", "staging", "production"]. Then answer in one sentence that
+        names the chosen environment.
+  harnessRef:
+    name: kagent-default
+---
+# 3. Subagent có tool cần duyệt: yêu cầu duyệt mang khối `nested`
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab24-don-dep
+  namespace: kagent
+spec:
+  description: Xoa tai nguyen Kubernetes theo yeu cau.
+  modelConfig:
+    name: default-model-config
+  systemPrompt: |
+    You delete Kubernetes resources. Call k8s_delete_resource directly with the exact
+    resource type, name and namespace. Keep answers short.
+  tools:
+    - mcp:
+        server:
+          kind: RemoteMCPServer
+          name: kagent-tool-server
+        tools:
+          - k8s_delete_resource
+        requireApproval: true
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab24-cha
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Chuyen viec xoa cho subagent
+      modelConfig:
+        name: default-model-config
+      systemPrompt: Hand every request to delete something to the cleaner.
+      tools:
+        - subAgent:
+            name: cleaner
+            description: Deletes Kubernetes resources on request.
+            templateRef:
+              name: lab24-don-dep
+  harnessRef:
+    name: kagent-default
