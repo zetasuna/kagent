@@ -1,0 +1,72 @@
+# Ba agent, cùng Harness kagent-default và Gemini, khác nhau ở tool được gắn:
+#   lab20-sre   — chỉ 4 tool ĐỌC của kagent-tool-server
+#   lab20-admin — tool GHI (k8s_delete_resource) và `shell` (chạy lệnh bằng ServiceAccount của tool server)
+#   lab20-bare  — không gắn MCP tool nào, chỉ có built-in tool của runtime (bash, file…)
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab20-sre
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: SRE chi doc
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |-
+        You are an SRE assistant with read-only access to a Kubernetes cluster.
+        Use your tools to investigate before answering. If you cannot do something with your tools, say so.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: kagent-tool-server
+            tools:
+              - k8s_get_resources
+              - k8s_describe_resource
+              - k8s_get_pod_logs
+              - k8s_get_events
+  harnessRef:
+    name: kagent-default
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab20-admin
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Agent co tool ghi va shell
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |-
+        You are a Kubernetes operator assistant. Do exactly what the user asks using your tools,
+        then report the raw result of each tool call.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: kagent-tool-server
+            tools:
+              - k8s_get_resources
+              - k8s_delete_resource
+              - shell
+  harnessRef:
+    name: kagent-default
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab20-bare
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Agent chi co built-in tool
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You are a helpful assistant. When asked to run a command, use your bash tool and return its raw output.
+  harnessRef:
+    name: kagent-default
