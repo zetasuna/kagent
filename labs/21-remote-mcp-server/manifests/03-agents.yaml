@@ -1,0 +1,121 @@
+# Năm agent, mỗi agent gắn một RemoteMCPServer của 02. Harness kagent-default, Gemini.
+---
+# Chọn 2 trong 3 tool (bỏ gio_server)
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab21-tu-dung
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Dung MCP server tu dung
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You are a helpful assistant. Always use your tools when they can answer. If you have no tool for a request, say so.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: lab21-mcp
+            tools:
+              - cong_hai_so
+              - chao
+  harnessRef:
+    name: kagent-default
+---
+# Tên tool viết sai — docs: kagent không kiểm tra tên tool
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab21-ten-sai
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Ten tool viet sai
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You are a helpful assistant. Always use your tools when they can answer. If you have no tool for a request, say so.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: lab21-mcp
+            tools:
+              - cong_hai_so_sai
+  harnessRef:
+    name: kagent-default
+---
+# Server có URL tên ngắn
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab21-ten-ngan
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Server URL ten ngan
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You are a helpful assistant. Always use your tools when they can answer. If you have no tool for a request, say so.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: lab21-mcp-ten-ngan
+            tools:
+              - chao
+  harnessRef:
+    name: kagent-default
+---
+# MCP server bên ngoài: hỏi đáp tài liệu repo GitHub (thay cho documentation-agent cần key OpenAI)
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab21-deepwiki
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Hoi dap tai lieu repo GitHub qua DeepWiki
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |-
+        You answer questions about public GitHub repositories. Always call ask_wiki_question first,
+        answer only from what the tool returns, and say so when it does not cover the question.
+        Answer in Vietnamese, in at most three sentences.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: lab21-deepwiki
+            tools:
+              - ask_wiki_question
+              - read_wiki_structure
+  harnessRef:
+    name: kagent-default
+---
+# Gọi mcp_inspect qua server có headersFrom
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab21-inspect
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Xem header MCP server nhan duoc
+      modelConfig:
+        name: default-model-config
+      systemPrompt: When asked, call the mcp_inspect tool and return its raw output exactly, without summarizing.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: lab21-inspect
+            tools:
+              - mcp_inspect
+  harnessRef:
+    name: kagent-default

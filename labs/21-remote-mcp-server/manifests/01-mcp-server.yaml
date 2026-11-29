@@ -1,0 +1,107 @@
+# MCP server tự dựng: Python + SDK chính thức `mcp` 2.3.0 (MCPServer, streamable HTTP, cổng 8000, đường dẫn /mcp).
+# Không cần build image: python:3.12-slim cài `mcp` lúc khởi động (pod cần ra được PyPI), code nằm trong ConfigMap.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab21
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab21-mcp-code
+  namespace: lab21
+data:
+  server.py: |
+    """MCP server tu dung cho lab 21 (mcp Python SDK 2.x, streamable HTTP)."""
+    import os
+    from datetime import datetime, timezone
+
+    from mcp.server.mcpserver import MCPServer
+
+    server = MCPServer("lab21-mcp")
+
+
+    @server.tool()
+    def cong_hai_so(a: float, b: float) -> float:
+        """Cong hai so a va b, tra ve tong."""
+        return a + b
+
+
+    @server.tool()
+    def chao(ten: str) -> str:
+        """Tra ve loi chao tieng Viet cho mot nguoi."""
+        return f"Xin chao {ten}! Loi chao nay den tu MCP server tu dung cua lab 21."
+
+
+    @server.tool()
+    def gio_server() -> str:
+        """Thoi gian hien tai cua server, dinh dang ISO 8601 (UTC)."""
+        return datetime.now(timezone.utc).isoformat()
+
+
+    if __name__ == "__main__":
+        # host 0.0.0.0: nhan Host bat ky (SDK chi bat chong DNS rebinding khi host la localhost)
+        server.run(transport="streamable-http", host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab21-mcp
+  namespace: lab21
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: lab21-mcp
+  template:
+    metadata:
+      labels:
+        app: lab21-mcp
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: python:3.12-slim
+          command: ["sh", "-c", "pip install --no-cache-dir --disable-pip-version-check --target /tmp/py mcp==2.3.0 && exec python /app/server.py"]
+          env:
+            - name: PYTHONPATH
+              value: /tmp/py
+            - name: HOME
+              value: /tmp
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            tcpSocket:
+              port: 8000
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: code
+              mountPath: /app
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: code
+          configMap:
+            name: lab21-mcp-code
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab21-mcp
+  namespace: lab21
+spec:
+  selector:
+    app: lab21-mcp
+  ports:
+    - port: 8000
+      targetPort: 8000

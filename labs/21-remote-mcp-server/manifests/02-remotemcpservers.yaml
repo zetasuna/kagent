@@ -1,0 +1,65 @@
+# Bốn RemoteMCPServer để so sánh. Cần MCP server của 01 (trừ lab21-deepwiki, lab21-inspect).
+---
+# 1. MCP server tự dựng, URL tên miền đầy đủ (cách docs khuyên)
+apiVersion: api.kagent.dev/v1alpha3
+kind: RemoteMCPServer
+metadata:
+  name: lab21-mcp
+  namespace: kagent
+spec:
+  description: MCP server tu dung cua lab 21 (cong_hai_so, chao, gio_server)
+  url: http://lab21-mcp.lab21.svc.cluster.local:8000/mcp
+  protocol: STREAMABLE_HTTP
+  timeout: 30s
+---
+# 2. Cùng server nhưng URL tên ngắn — giống ví dụ documentation-agent trong docs
+apiVersion: api.kagent.dev/v1alpha3
+kind: RemoteMCPServer
+metadata:
+  name: lab21-mcp-ten-ngan
+  namespace: kagent
+spec:
+  description: Cung server, URL ten ngan
+  url: http://lab21-mcp.lab21:8000/mcp
+  protocol: STREAMABLE_HTTP
+  timeout: 30s
+---
+# 3. MCP server công khai bên ngoài cluster (không cần key): hỏi đáp tài liệu repo GitHub
+apiVersion: api.kagent.dev/v1alpha3
+kind: RemoteMCPServer
+metadata:
+  name: lab21-deepwiki
+  namespace: kagent
+spec:
+  description: DeepWiki - tai lieu cua repo GitHub cong khai
+  url: https://mcp.deepwiki.com/mcp
+  protocol: STREAMABLE_HTTP
+  timeout: 60s
+---
+# 4. Header gửi kèm mỗi request: một header lấy từ Secret (egress gateway chèn), một header giá trị thường.
+#    Trỏ vào kagent-tool-server để dùng tool `mcp_inspect` — tool này in lại mọi header nó nhận được.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: lab21-mcp-token
+  namespace: kagent
+stringData:
+  token: token-thu-nghiem-lab21          # giá trị giả, chỉ để thấy header được chèn
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: RemoteMCPServer
+metadata:
+  name: lab21-inspect
+  namespace: kagent
+spec:
+  description: kagent-tool-server kem header tu Secret
+  url: http://kagent-tools.kagent.svc.cluster.local:8084/mcp
+  protocol: STREAMABLE_HTTP
+  headersFrom:
+    - name: X-Lab21-Token
+      valueFrom:
+        type: Secret
+        name: lab21-mcp-token
+        key: token
+    - name: X-Lab21-Plain
+      value: gia-tri-cong-khai
