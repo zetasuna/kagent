@@ -9,7 +9,7 @@
 #
 # Bien tuy chon:
 #   KAGENT_VERSION=1.0.1       chart kagent / kagent-crds
-#   SUBSTRATE_VERSION=1.0.1    chart substrate / substrate-atelet / substrate-podcert / substrate-crds
+#   SUBSTRATE_VERSION=1.0.0    chart substrate / substrate-atelet / substrate-podcert / substrate-crds (ban kagent 1.0.1 ghim)
 #   WEBSITE_REF=main           nhanh hoac commit cua repo kagent-dev/website (chua docs)
 #   WITH_DOCS=true             tai noi dung docs vao upstream/<ver>/docs/ (bi .gitignore, chi de tra cuu offline)
 #   GITHUB_TOKEN=              tuy chon, tranh gioi han 60 request/gio cua GitHub API (khong bao gio in ra)
@@ -28,7 +28,7 @@
 set -euo pipefail
 
 KAGENT_VERSION="${KAGENT_VERSION:-1.0.1}"
-SUBSTRATE_VERSION="${SUBSTRATE_VERSION:-1.0.1}"
+SUBSTRATE_VERSION="${SUBSTRATE_VERSION:-1.0.0}"
 WEBSITE_REF="${WEBSITE_REF:-main}"
 WITH_DOCS="${WITH_DOCS:-true}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

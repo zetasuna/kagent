@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# kagent-verify.sh - Kiem tra kagent 1.0.x + Agent Substrate sau khi chay kagent-setup.sh.
+# kagent-verify.sh - Kiem tra kagent 1.0.x + Agent Substrate sau khi cai bang kagent-setup.sh HOAC `kagent install` (CLI).
+#   Tu nhan kieu cai (INSTALL_MODE=auto): co Deployment kagent-postgresql (dev DB cua CLI) ma khong co StatefulSet
+#   kagent-postgres (Postgres cua script) -> cli. Ban cai CLI: khong pgvector, khong guestImage (chi INFO), DB dang nhap bang
+#   Pod Certificate (khong thu mat khau), nhan PodSecurity do nguoi dung tu gan (chi INFO).
 #
 # Cach dung:
 #   ./scripts/kagent-verify.sh                  # cho toi da 180s cho pod on dinh, roi kiem tra
@@ -15,10 +18,11 @@
 #   NS=kagent  PG_ADMIN_USER=kagent  PG_DB=kagent
 #   KAGENT_VERSION=1.0.1  SUBSTRATE_VERSION=1.0.1   phien ban chart mong doi (khac -> WARN)
 #   PROVIDER=                    openAI | gemini: provider mong doi cua default-model-config (rong = khong so)
-#   EXPECT_MEMORY=true           kiem tra pgvector + config.database.vectorEnabled (ENABLE_MEMORY cua setup)
-#   EXPECT_SANDBOX=true          kiem tra config.sandboxes.guestImage
+#   INSTALL_MODE=auto            auto | script | cli
+#   EXPECT_MEMORY=               true/false: kiem tra pgvector + config.database.vectorEnabled (mac dinh: true voi script, false voi cli)
+#   EXPECT_SANDBOX=              true/false: kiem tra config.sandboxes.guestImage (mac dinh: true voi script, false voi cli)
 #   EXPECT_HARNESSES=true        kiem tra Harness kagent-default / codex-default / claude-default
-#   EXPECT_PSA_PRIVILEGED=true   kiem tra nhan PodSecurity privileged cua kagent / ate-system
+#   EXPECT_PSA_PRIVILEGED=       true/false: thieu nhan privileged la FAIL (mac dinh: true voi script, false voi cli -> INFO)
 #   WAIT_SECONDS=180             thoi gian cho toi da cho pod san sang truoc khi kiem tra
 #   EVENT_WINDOW=900             chi xet Warning event trong N giay gan nhat
 #   UI_PORT=18082  NO_HTTP=false
@@ -35,12 +39,13 @@ ATE_NS="ate-system"
 PODCERT_NS="podcertificate-controller-system"
 PG_ADMIN_USER="${PG_ADMIN_USER:-kagent}"
 PG_DB="${PG_DB:-kagent}"
-EXPECT_PSA_PRIVILEGED="${EXPECT_PSA_PRIVILEGED:-true}"
+EXPECT_PSA_PRIVILEGED="${EXPECT_PSA_PRIVILEGED:-}"
+INSTALL_MODE="${INSTALL_MODE:-auto}"
 KAGENT_VERSION="${KAGENT_VERSION:-1.0.1}"
-SUBSTRATE_VERSION="${SUBSTRATE_VERSION:-1.0.1}"
+SUBSTRATE_VERSION="${SUBSTRATE_VERSION:-1.0.0}"
 PROVIDER="${PROVIDER:-}"
-EXPECT_MEMORY="${EXPECT_MEMORY:-true}"
-EXPECT_SANDBOX="${EXPECT_SANDBOX:-true}"
+EXPECT_MEMORY="${EXPECT_MEMORY:-}"
+EXPECT_SANDBOX="${EXPECT_SANDBOX:-}"
 EXPECT_HARNESSES="${EXPECT_HARNESSES:-true}"
 WAIT_SECONDS="${WAIT_SECONDS:-180}"
 EVENT_WINDOW="${EVENT_WINDOW:-900}"
@@ -95,6 +100,28 @@ kubectl cluster-info >/dev/null 2>&1 || {
   exit 2
 }
 
+# Kieu cai dat: script (kagent-setup.sh, Postgres StatefulSet) hay cli (kagent install, dev DB Deployment)
+if [[ "$INSTALL_MODE" == "auto" ]]; then
+  if kubectl -n "$NS" get deploy kagent-postgresql >/dev/null 2>&1 && ! kubectl -n "$NS" get statefulset kagent-postgres >/dev/null 2>&1; then
+    INSTALL_MODE="cli"
+  else
+    INSTALL_MODE="script"
+  fi
+fi
+def_cli_false() { [[ "$INSTALL_MODE" == "cli" ]] && echo false || echo true; }
+EXPECT_MEMORY="${EXPECT_MEMORY:-$(def_cli_false)}"
+EXPECT_SANDBOX="${EXPECT_SANDBOX:-$(def_cli_false)}"
+EXPECT_PSA_PRIVILEGED="${EXPECT_PSA_PRIVILEGED:-$(def_cli_false)}"
+if [[ "$INSTALL_MODE" == "cli" ]]; then
+  PG_POD="$(kubectl -n "$NS" get pods -o name 2>/dev/null | grep -m1 kagent-postgresql | sed 's#^pod/##')"
+  PG_EXEC=(kubectl -n "$NS" exec "$PG_POD" -c postgresql --)
+  PG_USER="postgres"
+else
+  PG_POD="kagent-postgres-0"
+  PG_EXEC=(kubectl -n "$NS" exec "$PG_POD" --)
+  PG_USER="$PG_ADMIN_USER"
+fi
+
 # So pod chua san sang (khong tinh Succeeded) trong 3 namespace
 pods_not_ready() {
   local n total=0 c
@@ -147,7 +174,12 @@ done
 [[ "$(ns_label "$NS" ate.dev/api-access)" == "true" ]] &&
   ok "Namespace $NS co nhan ate.dev/api-access=true" ||
   ko "Namespace $NS thieu nhan ate.dev/api-access=true (controller se loi 'dial ate-api ... deadline exceeded')"
-if [[ "$EXPECT_PSA_PRIVILEGED" == "true" ]]; then
+inf "Kieu cai dat: $INSTALL_MODE (INSTALL_MODE=auto|script|cli)"
+if [[ "$EXPECT_PSA_PRIVILEGED" != "true" ]]; then
+  for n in "$NS" "$ATE_NS"; do
+    inf "Namespace $n: PodSecurity enforce='$(ns_label "$n" pod-security.kubernetes.io/enforce)' (ban cai CLI: CLI khong tu gan; Talos can privileged)"
+  done
+else
   for n in "$NS" "$ATE_NS"; do
     e="$(ns_label "$n" pod-security.kubernetes.io/enforce)"
     [[ "$e" == "privileged" ]] &&
@@ -285,9 +317,9 @@ JOB_OK="$(kubectl -n "$ATE_NS" get pods -o json 2>/dev/null | jq '[.items[]
 
 # ---------- 9. Postgres ----------
 sec "9. Postgres"
-if kubectl -n "$NS" exec kagent-postgres-0 -- pg_isready -U "$PG_ADMIN_USER" -d "$PG_DB" >/dev/null 2>&1; then
-  ok "pg_isready: san sang"
-  psql_q() { kubectl -n "$NS" exec kagent-postgres-0 -- psql -U "$PG_ADMIN_USER" -d "$PG_DB" --no-psqlrc -Atc "$1" 2>/dev/null; }
+if [[ -n "$PG_POD" ]] && "${PG_EXEC[@]}" pg_isready -U "$PG_USER" -d "$PG_DB" >/dev/null 2>&1; then
+  ok "pg_isready: san sang ($PG_POD)"
+  psql_q() { "${PG_EXEC[@]}" psql -U "$PG_USER" -d "$PG_DB" --no-psqlrc -Atc "$1" 2>/dev/null; }
   R="$(psql_q "select count(*) from pg_roles where rolname in ('kagent_owner','kagent_readwrite','kagent_owner_user','kagent_readwrite_user','substrate_owner','substrate_readwrite','substrate_owner_user','substrate_readwrite_user')")"
   [[ "${R:-0}" == "8" ]] && ok "Du 8 role/user (kagent_*, substrate_*)" || ko "Chi co ${R:-0}/8 role/user (setup.sql chua chay du?)"
   S="$(psql_q "select count(*) from pg_namespace where nspname in ('kagent','substrate')")"
@@ -296,7 +328,11 @@ if kubectl -n "$NS" exec kagent-postgres-0 -- pg_isready -U "$PG_ADMIN_USER" -d 
   [[ "${T1:-0}" -gt 0 ]] && ok "Schema kagent co ${T1} bang (migration da chay)" || ko "Schema kagent chua co bang (controller chua migrate?)"
   T2="$(psql_q "select count(*) from information_schema.tables where table_schema='substrate'")"
   [[ "${T2:-0}" -gt 0 ]] && ok "Schema substrate co ${T2} bang" || wn "Schema substrate chua co bang (ate-api-server chua migrate?)"
-  if [[ "$EXPECT_MEMORY" == "true" ]]; then
+  if [[ "$EXPECT_MEMORY" != "true" ]]; then
+    [[ -n "$(psql_q "select 1 from pg_available_extensions where name = 'vector'")" ]] &&
+      inf "Postgres co san extension vector (EXPECT_MEMORY=false nen khong kiem them)" ||
+      inf "Postgres KHONG co extension vector -> memory dai han khong dung duoc (dev DB cua CLI, lab 26)"
+  else
     # Memory dai han: extension vector phai nam trong config.database.vectorSchema (mac dinh `extensions`)
     VS="$(psql_q "select n.nspname from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = 'vector'")"
     if [[ "$VS" == "extensions" ]]; then
@@ -324,12 +360,16 @@ if kubectl -n "$NS" exec kagent-postgres-0 -- pg_isready -U "$PG_ADMIN_USER" -d 
       ko "Khong dang nhap duoc bang secret $2/$1 (sai mat khau/role?)"
     fi
   }
-  pg_conn_test kagent-postgres-owner "$NS" ownerConnectionString
-  pg_conn_test kagent-postgres-readwrite "$NS" readWriteConnectionString
-  pg_conn_test substrate-postgres-owner "$ATE_NS" ownerConnectionString
-  pg_conn_test substrate-postgres-readwrite "$ATE_NS" readWriteConnectionString
+  if [[ "$INSTALL_MODE" == "cli" ]]; then
+    inf "Ban cai CLI: kagent/Substrate dang nhap Postgres bang Pod Certificate - khong thu dang nhap bang chuoi ket noi"
+  else
+    pg_conn_test kagent-postgres-owner "$NS" ownerConnectionString
+    pg_conn_test kagent-postgres-readwrite "$NS" readWriteConnectionString
+    pg_conn_test substrate-postgres-owner "$ATE_NS" ownerConnectionString
+    pg_conn_test substrate-postgres-readwrite "$ATE_NS" readWriteConnectionString
+  fi
 else
-  ko "Postgres kagent-postgres-0 chua san sang"
+  ko "Postgres ${PG_POD:-(khong thay pod)} chua san sang"
 fi
 
 # ---------- 10. Cau hinh controller ----------
@@ -343,7 +383,10 @@ else
   REL="$(cfg_val release)"
   [[ "$REL" == "$KAGENT_VERSION" ]] && ok "Image runtime theo release $REL (harnessImages)" ||
     wn "harnessImages.release='${REL:-?}' (mong doi $KAGENT_VERSION)"
-  if [[ "$EXPECT_SANDBOX" == "true" ]]; then
+  if [[ "$EXPECT_SANDBOX" != "true" ]]; then
+    [[ -n "$(cfg_val guestImage)" ]] && inf "sandboxes.guestImage: $(cfg_val guestImage)" ||
+      inf "sandboxes.guestImage trong -> SandboxTemplate se khong Ready (ban cai CLI khong dat; lab 33)"
+  else
     GI="$(cfg_val guestImage)"
     if [[ "$GI" == *@sha256:* ]]; then
       ok "sandboxes.guestImage pin digest: ${GI##*/}"
@@ -353,7 +396,9 @@ else
       ko "sandboxes.guestImage trong -> SandboxTemplate se khong bao gio Ready"
     fi
   fi
-  if [[ "$EXPECT_MEMORY" == "true" ]]; then
+  if [[ "$EXPECT_MEMORY" != "true" ]]; then
+    inf "database.vectorEnabled=$(cfg_val vectorEnabled) (EXPECT_MEMORY=false)"
+  else
     [[ "$(cfg_val vectorEnabled)" == "true" ]] && ok "database.vectorEnabled=true (memory dai han)" ||
       ko "database.vectorEnabled khong phai true -> memory dai han bi tat"
   fi
@@ -362,7 +407,7 @@ else
   # Thong tin cung hoa (homelab de mac dinh co chu dich) - khong tinh la loi
   AUTH="$(cfg_val mode)"
   [[ "$AUTH" == "insecure" ]] &&
-    inf "server.auth.mode=insecure: nguoi goi tu khai X-User-Id - chi hop homelab (docs/05-bao-mat.md)" ||
+    inf "server.auth.mode=insecure: nguoi goi tu khai X-User-Id - chi hop homelab (docs/10-bao-mat.md)" ||
     inf "server.auth.mode=${AUTH:-?}"
   SHARE="$(cfg_val shareMaxTtl)"
   [[ -z "$SHARE" || "$SHARE" == "0s" ]] && inf "sessions.shareMaxTtl=${SHARE:-0s}: share khong het han neu client khong dat ttl"
@@ -392,12 +437,16 @@ else
     else
       ok "Khong co 'controller stopped' / 'dial ate-api' / 'sync failed' sau luc Ready"
     fi
-    ERRS="$(grep -c '"level":"ERROR"' <<<"$LOGS")"
+    # Bo qua ERROR trong 30 giay dau sau Ready (vd discover MCP endpoint cua chinh controller bi 'connection refused'
+    # vi cong 8083 chua mo - lan reconcile sau thanh cong); --since-time chi chinh xac toi giay
+    GRACE_END="$(date -u -d "$READY_SINCE + 30 seconds" +%Y-%m-%dT%H:%M:%S 2>/dev/null)"
+    ERR_LINES="$(grep '"level":"ERROR"' <<<"$LOGS" | jq -c --arg g "${GRACE_END:-0000}" 'select((.time // "")[0:19] > $g)' 2>/dev/null)"
+    ERRS="$(grep -c . <<<"$ERR_LINES")"
     if [[ "${ERRS:-0}" -gt 0 ]]; then
       wn "Con ${ERRS} dong ERROR sau luc Ready (xem: kubectl -n $NS logs -l app.kubernetes.io/component=controller --since-time=$READY_SINCE | grep ERROR)"
-      grep '"level":"ERROR"' <<<"$LOGS" | tail -n 2 | cut -c1-300 | sed 's/^/        /'
+      tail -n 2 <<<"$ERR_LINES" | cut -c1-300 | sed 's/^/        /'
     else
-      ok "Khong co dong ERROR nao sau luc Ready"
+      ok "Khong co dong ERROR nao tu 30s sau luc Ready"
     fi
   fi
 fi

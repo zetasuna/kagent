@@ -14,7 +14,9 @@
 # Bien tuy chon:
 #   NS=kagent                  namespace kagent
 #   KAGENT_VERSION=1.0.1       phien ban chart kagent / kagent-crds
-#   SUBSTRATE_VERSION=1.0.1    phien ban chart substrate* va kubectl-ate. LUON di cap voi kagent
+#   SUBSTRATE_VERSION=1.0.0    phien ban chart substrate* va kubectl-ate. LUON di cap voi kagent: kagent 1.0.1 build
+#                              tren substrate v1.0.0 (go.mod), docs va `kagent install` cung dung 1.0.0
+#                              (substrate 1.0.1 chi them lenh kubectl ate install/upgrade/uninstall)
 #                              (tai lieu: khong nang Substrate tach rieng, checkpoint se hong am tham)
 #   PROVIDER=openAI            openAI | gemini  -> providers.default cua chart (ModelConfig default-model-config)
 #   GEMINI_MODEL=gemini-3.5-flash-lite  model dung khi PROVIDER=gemini (trung mac dinh chart 1.0.1).
@@ -52,7 +54,7 @@ NS="${NS:-kagent}"
 ATE_NS="ate-system"
 PODCERT_NS="podcertificate-controller-system"
 KAGENT_VERSION="${KAGENT_VERSION:-1.0.1}"
-SUBSTRATE_VERSION="${SUBSTRATE_VERSION:-1.0.1}"
+SUBSTRATE_VERSION="${SUBSTRATE_VERSION:-1.0.0}"
 PROVIDER="${PROVIDER:-openAI}"
 GEMINI_MODEL="${GEMINI_MODEL:-gemini-3.5-flash-lite}"
 ENABLE_MEMORY="${ENABLE_MEMORY:-true}"

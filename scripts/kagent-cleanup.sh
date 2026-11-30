@@ -18,8 +18,8 @@
 #   CHECK_IMAGE=busybox:1.36   image cua pod tam (PURGE_NODE_DATA)
 #
 # Luu y: xoa Substrate se mat snapshot trong rustfs (nam trong ate-system).
-# Tu chart substrate 1.0.1, `helm uninstall substrate` GIU LAI PVC rustfs-data (helm.sh/resource-policy: keep);
-# script xoa ca namespace ate-system ngay sau do nen PVC cung bi xoa theo.
+# Chart substrate 1.0.0 (ban di cap kagent 1.0.1): `helm uninstall substrate` XOA luon PVC rustfs-data; tu chart 1.0.1
+# thi GIU LAI (helm.sh/resource-policy: keep). Ca hai truong hop script deu xoa namespace ate-system ngay sau do.
 
 set -uo pipefail
 
