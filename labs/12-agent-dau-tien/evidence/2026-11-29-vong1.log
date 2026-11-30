@@ -1,0 +1,192 @@
+# Lab 12 — vòng kiểm 1 (2026-11-29), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng trình chạy trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i (rc của người dùng:
+# noclobber, extendedglob, alias cat=bat…); port-forward Terminal 1 chạy nền. Mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== runlab: 2026-11-29 22:09:03 · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ M=labs/12-agent-dau-tien/manifests
+[exit=0  0.0s]
+$ ms() { date +%s%3N; }    # thời điểm hiện tại (mili giây)
+[exit=0  0.0s]
+$ # In mọi condition của một Agent: cond <ten> [namespace]
+$ cond() { kubectl -n "${2:-kagent}" get agents.api.kagent.dev "$1" -o jsonpath='{range .status.conditions[*]}{.type}={.status} [{.reason}] {.message}{"\n"}{end}'; }
+[exit=0  0.0s]
+$ # Xoá Session, thử lại vì ngay sau một lượt Session còn bận suspend/checkpoint
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+
+########## [khoi 3] A — Tạo bằng YAML, đo tới Ready, đọc condition
+$ kubectl apply -f $M/01-harness-template-agent.yaml
+harness.api.kagent.dev/lab12-harness created
+agenttemplate.api.kagent.dev/lab12-template created
+agent.api.kagent.dev/lab12-agent created
+[exit=0  0.1s]
+$ t=$(ms); kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab12-agent --timeout=300s; echo "Ready sau $(( $(ms) - t )) ms"
+agent.api.kagent.dev/lab12-agent condition met
+Ready sau 3643 ms
+[exit=0  3.6s]
+$ cond lab12-agent
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=True [Ready] ActorTemplate golden snapshot is ready
+[exit=0  0.1s]
+$ kubectl -n kagent get agents.api.kagent.dev lab12-agent -o jsonpath='desired={.status.desiredRevision}{"\n"}latest={.status.latestSuccessfulRevision}{"\n"}warnings={.status.warnings}{"\n"}'
+desired=c42dc3b769f4897a5af89723c35f6e3b5c6a0331439bb7267bfbbc4e65427966
+latest=c42dc3b769f4897a5af89723c35f6e3b5c6a0331439bb7267bfbbc4e65427966
+warnings=
+[exit=0  0.1s]
+$ kubectl -n kagent get harnesses.api.kagent.dev lab12-harness -o jsonpath='status={.status}{"\n"}'
+status=
+[exit=0  0.1s]
+
+########## [khoi 4] B — Câu trả lời đầu tiên, biến môi trường, tài nguyên của Actor
+$ t=$(ms); SID=$(kagent agent session create --agent lab12-agent -o json | jq -r '.session.id'); echo "Session sau $(( $(ms) - t )) ms: $SID"
+Session sau 87 ms: 01a227da-56e5-7653-b21b-8d7a4ffaea69
+[exit=0  0.1s]
+$ t=$(ms); kagent agent invoke --session "$SID" --task "Say hi in Vietnamese"; echo "Luot 1 sau $(( $(ms) - t )) ms"
+Xin chào!
+Luot 1 sau 1257 ms
+[exit=0  1.3s]
+$ kagent agent invoke --session "$SID" --task "Run this exact shell command with your bash tool and return only its raw output: printenv LAB12_LOI_CHAO"
+xin chao tu Harness lab12
+[exit=0  2.0s]
+$ T=$(kubectl ate get actor-template --atespace kagent 2>/dev/null | awk '$2 ~ /^lab12-(agent|template)-/ {print $2; exit}'); echo "ActorTemplate: $T"
+ActorTemplate: lab12-agent-c42dc3b769f4
+[exit=0  0.1s]
+$ kubectl ate get actor-template "$T" --atespace kagent -o json 2>/dev/null | jq '{limits: .resources.limits, image: .containers[0].image, env: [.containers[0].env[].name]}'
+{
+  "limits": {
+    "cpuMillicores": "1000",
+    "memoryBytes": "1073741824"
+  },
+  "image": "ghcr.io/kagent-dev/kagent/golang-adk@sha256:d3b1151d39c529a6f921a58a995ff699963012001d2e5075f69bf613abebc24d",
+  "env": [
+    "GOOGLE_API_KEY",
+    "LAB12_LOI_CHAO",
+    "OTEL_RESOURCE_ATTRIBUTES",
+    "SSL_CERT_FILE",
+    "REQUESTS_CA_BUNDLE",
+    "AWS_CA_BUNDLE",
+    "NODE_EXTRA_CA_CERTS",
+    "CURL_CA_BUNDLE",
+    "GIT_SSL_CAINFO",
+    "SSL_CERT_DIR",
+    "KAGENT_BOOTSTRAP_JSON"
+  ]
+}
+[exit=0  0.1s]
+$ del "$SID"
+[exit=0  0.1s]
+
+########## [khoi 5] C — Làm hỏng từng tầng condition
+$ kubectl apply -f $M/02-pha-condition.yaml
+agent.api.kagent.dev/lab12-thieu-harness created
+harness.api.kagent.dev/lab12-harness-sai-pool created
+agent.api.kagent.dev/lab12-sai-pool created
+harness.api.kagent.dev/lab12-harness-env-cam created
+agent.api.kagent.dev/lab12-env-cam created
+[exit=0  0.1s]
+$ sleep 20
+[exit=0  20.0s]
+$ for a in lab12-thieu-harness lab12-sai-pool lab12-env-cam; do echo "== $a"; cond $a; done
+== lab12-thieu-harness
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=False [ReferenceResolutionFailed] resolve Harness "kagent/harness-khong-ton-tai": not found
+Compatible=False [Blocked] blocked by ResolvedRefs
+Ready=False [Blocked] blocked by ResolvedRefs
+== lab12-sai-pool
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=False [WorkerPoolNotFound] WorkerPool "kagent/pool-khong-ton-tai" not found
+Compatible=False [Blocked] blocked by ResolvedRefs
+Ready=False [Blocked] blocked by ResolvedRefs
+== lab12-env-cam
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [ActorTemplateInvalid] runtime environment "SSL_CERT_FILE" conflicts with gateway trust
+Ready=False [Blocked] blocked by Compatible
+[exit=0  0.2s]
+
+########## [khoi 6] D — Sai cú pháp: bị chặn trước khi thành object (không tạo gì)
+$ kubectl apply --dry-run=server -f $M/04-sai-cu-phap.yaml
+Error from server (Invalid): error when creating "labs/12-agent-dau-tien/manifests/04-sai-cu-phap.yaml": Agent.api.kagent.dev "lab12-sai-ca-hai" is invalid: spec.template: Invalid value: exactly one of the fields in [inline ref] must be set
+Error from server (Invalid): error when creating "labs/12-agent-dau-tien/manifests/04-sai-cu-phap.yaml": Harness.api.kagent.dev "lab12-hai-runtime" is invalid: spec: Invalid value: exactly one of the fields in [kagent codex claude byo] must be set
+[exit=1  0.1s]
+
+########## [khoi 7] E — `harnessRef` chỉ trong cùng namespace
+$ kubectl explain agents.spec.harnessRef --api-version=api.kagent.dev/v1alpha3 | sed -n '/FIELDS/,$p'
+FIELDS:
+  name	<string>
+    Name of the referent.
+    This field is effectively required, but due to backwards compatibility is
+    allowed to be empty. Instances of this type with an empty value here are
+    almost certainly wrong.
+    More info:
+    https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+
+
+[exit=0  0.1s]
+$ kubectl apply -f $M/03-khac-namespace.yaml
+agent.api.kagent.dev/lab12-khac-namespace created
+[exit=0  0.1s]
+$ sleep 15
+[exit=0  15.0s]
+$ cond lab12-khac-namespace default
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=False [ReferenceResolutionFailed] resolve Harness "default/kagent-default": not found
+Compatible=False [Blocked] blocked by ResolvedRefs
+Ready=False [Blocked] blocked by ResolvedRefs
+[exit=0  0.1s]
+
+########## [khoi 8] F — Tạo agent bằng UI  -> BO QUA (--skip-heading)
+
+########## [khoi 9] F — Tạo agent bằng UI  -> BO QUA (--skip-heading)
+
+########## [khoi 10] G — Xoá Agent thì Session còn không
+$ SID=$(kagent agent session create --agent lab12-agent -o json | jq -r '.session.id'); echo $SID
+01a227da-efff-70bf-8a64-2b1b2a8c5b04
+[exit=0  0.1s]
+$ kubectl -n kagent delete agents.api.kagent.dev lab12-agent
+agent.api.kagent.dev "lab12-agent" deleted from kagent namespace
+[exit=0  0.1s]
+$ kagent agent session list
++--------------------------------------+--------------------+-------+----------------------+
+| ID                                   | AGENT              | STATE | CREATED              |
++--------------------------------------+--------------------+-------+----------------------+
+| 01a227da-efff-70bf-8a64-2b1b2a8c5b04 | kagent/lab12-agent | READY | 2026-11-29T15:09:49Z |
++--------------------------------------+--------------------+-------+----------------------+
+[exit=0  0.1s]
+$ del "$SID"
+[exit=0  0.1s]
+
+########## [khoi 11] Dọn dẹp
+$ kubectl delete -f $M/01-harness-template-agent.yaml -f $M/02-pha-condition.yaml -f $M/03-khac-namespace.yaml --ignore-not-found
+harness.api.kagent.dev "lab12-harness" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab12-template" deleted from kagent namespace
+agent.api.kagent.dev "lab12-thieu-harness" deleted from kagent namespace
+harness.api.kagent.dev "lab12-harness-sai-pool" deleted from kagent namespace
+agent.api.kagent.dev "lab12-sai-pool" deleted from kagent namespace
+harness.api.kagent.dev "lab12-harness-env-cam" deleted from kagent namespace
+agent.api.kagent.dev "lab12-env-cam" deleted from kagent namespace
+agent.api.kagent.dev "lab12-khac-namespace" deleted from default namespace
+[exit=0  0.1s]
+$ kubectl -n kagent delete agents.api.kagent.dev lab12-ui --ignore-not-found
+[exit=0  0.1s]
+$ kagent agent session list          # còn Session nào (kể cả hội thoại trên UI) thì: del <ID>
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ # Đóng port-forward ở terminal 1 và 3 (Ctrl-C)
+=== runlab xong: 2026-11-29 22:09:49

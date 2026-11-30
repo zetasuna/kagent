@@ -1,0 +1,99 @@
+# Agent BYO tự viết (src/lab32/main.go): in lại những gì nhận từ AgentTemplate, đếm lượt trong RAM và trên /data.
+# Điền image: envsubst '$LAB32_IMAGE' < 03-lab32.yaml | kubectl apply -f -
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: lab32-rieng
+  namespace: kagent
+spec:
+  byo: {}
+  workload:
+    image: ${LAB32_IMAGE}
+    command: ["/app"]
+  substrate:
+    workerPoolRef:
+      name: kagent-default
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+---
+# Template "có cấu hình": prompt, model, tool — image tự quyết có dùng hay không
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab32-rieng
+  namespace: kagent
+spec:
+  description: Agent BYO tu viet cua lab 32.
+  modelConfig:
+    name: default-model-config
+  systemPrompt: Ban la agent BYO cua lab 32.
+  tools:
+    - mcp:
+        server:
+          kind: RemoteMCPServer
+          name: kagent-tool-server
+        tools:
+          - k8s_get_resources
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab32-rieng
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab32-rieng
+  harnessRef:
+    name: lab32-rieng
+---
+# Cùng image nhưng ép A2A sang cổng 8080 (kagent luôn gọi 127.0.0.1:80)
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: lab32-sai-cong
+  namespace: kagent
+spec:
+  byo: {}
+  workload:
+    image: ${LAB32_IMAGE}
+    command: ["/app"]
+  env:
+    - name: LAB32_PORT
+      value: "8080"
+  substrate:
+    workerPoolRef:
+      name: kagent-default
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab32-sai-cong
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab32-mau
+  harnessRef:
+    name: lab32-sai-cong
+---
+# Structured output trên byo → bị từ chối
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab32-schema
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: byo + structured output
+      outputSchema:
+        type: object
+        properties:
+          a:
+            type: string
+  harnessRef:
+    name: lab32-rieng

@@ -1,0 +1,253 @@
+# Lab 26 — vong1 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 08:06:59 · labs/26-memory/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 42] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 46] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ export PATH=$PWD/.runs/grpcurl:$PATH      # grpcurl tải ở lab 14 (vô hại nếu đã cài bằng dnf)
+[exit=0  0.0s]
+$ M=labs/26-memory/manifests
+[exit=0  0.0s]
+$ KHACH=khach@example.com                                     # user thứ hai (auth insecure: CLI đổi danh tính bằng --user-id)
+[exit=0  0.0s]
+$ cond() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='{range .status.conditions[*]}{.type}={.status} [{.reason}] {.message}{"\n"}{end}'; }
+[exit=0  0.0s]
+$ rev() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='desired={.status.desiredRevision} latest={.status.latestSuccessfulRevision}{"\n"}'; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force "${@:2}" >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ # ask <agent> "<cau>" [--user-id X]: một Session mới, một lượt, rồi xoá Session. Gặp 429 (quota free tier) hoặc 503 (Google
+$ # quá tải) thì chờ 60 s rồi hỏi lại, tối đa 4 lần
+$ ask() { local sid out i; for i in 1 2 3 4; do sid=$(kagent agent session create --agent "$1" -o json "${@:3}" | jq -r '.session.id'); out=$(kagent agent invoke --session "$sid" --task "$2" "${@:3}" 2>&1); del "$sid" "${@:3}"; printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ moi() { kagent agent session create --agent "$1" -o json "${@:2}" | jq -r '.session.id'; }
+[exit=0  0.0s]
+$ # noi $S "cau" [--user-id X]: hỏi tiếp trong Session có sẵn; gặp 429/503 thì chờ 60 s rồi hỏi lại (tối đa 4 lần)
+$ noi() { local out i; for i in 1 2 3 4; do out=$(kagent agent invoke --session "$1" --task "$2" "${@:3}" 2>&1); printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ # sql "<cau lenh>": chạy trên Postgres test của script cài (user/db kagent)
+$ sql() { kubectl -n kagent exec -i kagent-postgres-0 -- psql -U kagent -d kagent -At -F ' | ' -c "$1"; }
+[exit=0  0.0s]
+$ mem() { sql "select agent_name, user_id, left(content, 90), created_at::timestamp(0), expires_at - created_at, access_count, extensions.vector_dims(embedding) from kagent.memory order by created_at"; }
+[exit=0  0.0s]
+$ # mlist <agent> [user]: MemoryService/List với danh tính user (mặc định admin@kagent.dev)
+$ mlist() { grpcurl -plaintext -H "x-user-id: ${2:-admin@kagent.dev}" -d '{"agent_name": "kagent/'"$1"'"}' localhost:8083 kagent.runtime.v1.MemoryService/List; }
+[exit=0  0.0s]
+
+########## [khoi 3, dong 71] A — Điều kiện của database
+$ helm get values kagent -n kagent -a -o json | jq -c '.config.database | {vectorEnabled, vectorSchema}'
+{"vectorEnabled":true,"vectorSchema":"extensions"}
+[exit=0  0.1s]
+$ sql "select n.nspname || '.' || e.extname || ' ' || e.extversion from pg_extension e join pg_namespace n on n.oid = e.extnamespace"
+pg_catalog.plpgsql 1.0
+extensions.vector 0.8.7
+[exit=0  0.1s]
+$ sql "select count(*) from kagent.memory"
+0
+[exit=0  0.1s]
+
+########## [khoi 4, dong 79] B — Bật memory trên Harness riêng
+$ kubectl apply -f $M/01-memory.yaml
+modelconfig.api.kagent.dev/lab26-embedding created
+harness.api.kagent.dev/lab26-memory created
+agent.api.kagent.dev/lab26-a created
+agent.api.kagent.dev/lab26-b created
+agent.api.kagent.dev/lab26-khong-nho created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab26-a agents.api.kagent.dev/lab26-b agents.api.kagent.dev/lab26-khong-nho --timeout=300s
+agent.api.kagent.dev/lab26-a condition met
+agent.api.kagent.dev/lab26-b condition met
+agent.api.kagent.dev/lab26-khong-nho condition met
+[exit=0  7.0s]
+$ cond lab26-a
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=True [Ready] ActorTemplate golden snapshot is ready
+[exit=0  0.1s]
+$ ask lab26-a "List the exact names of every tool you can call, one per line, nothing else."
+bash
+edit_file
+grep_file
+list_files
+load_memory
+read_file
+save_memory
+write_file
+ask_user
+[exit=0  4.1s]
+$ ask lab26-khong-nho "List the exact names of every tool you can call, one per line, nothing else."
+list_files
+grep_file
+read_file
+write_file
+edit_file
+bash
+ask_user
+[exit=0  3.8s]
+
+########## [khoi 5, dong 90] B — Bật memory trên Harness riêng
+$ kubectl -n kagent patch harnesses.api.kagent.dev lab26-memory --type json -p '[{"op": "remove", "path": "/spec/kagent/memory"}]'
+harness.api.kagent.dev/lab26-memory patched
+[exit=0  0.1s]
+$ sleep 15; rev lab26-a
+desired=585426cff1b57373e99e0ed68c8f03db58ef8870931be020ac2bc8e14d5de577 latest=585426cff1b57373e99e0ed68c8f03db58ef8870931be020ac2bc8e14d5de577
+[exit=0  15.1s]
+$ S_CU=$(moi lab26-a)
+[exit=0  0.1s]
+$ kubectl apply -f $M/01-memory.yaml
+modelconfig.api.kagent.dev/lab26-embedding unchanged
+harness.api.kagent.dev/lab26-memory configured
+agent.api.kagent.dev/lab26-a unchanged
+agent.api.kagent.dev/lab26-b unchanged
+agent.api.kagent.dev/lab26-khong-nho unchanged
+[exit=0  0.2s]
+$ sleep 15; rev lab26-a
+desired=3772799e0609e2e9948f275788502d9726cc6ccbb116dfb189cd4978a2f5fb3c latest=3772799e0609e2e9948f275788502d9726cc6ccbb116dfb189cd4978a2f5fb3c
+[exit=0  15.1s]
+$ noi $S_CU "List the exact names of every tool you can call, one per line, nothing else."
+bash
+edit_file
+grep_file
+list_files
+read_file
+write_file
+ask_user
+[exit=0  1.5s]
+$ del $S_CU
+[exit=0  0.1s]
+
+########## [khoi 6, dong 102] C — Nhớ qua Session
+$ S1=$(moi lab26-a); noi $S1 "Remember that I deploy to the staging cluster on Fridays."
+OK, I have saved that you deploy to the staging cluster on Fridays.
+[exit=0  7.4s]
+$ mem
+kagent/lab26-a | admin@kagent.dev | The user deploys to the staging cluster on Fridays. | 2026-11-30 01:07:56 | 29 days 23:59:59.999633 | 1 | 768
+[exit=0  0.2s]
+$ del $S1
+[exit=0  0.1s]
+$ sleep 10; mem
+kagent/lab26-a | admin@kagent.dev | The user deploys to the staging cluster on Fridays. | 2026-11-30 01:07:56 | 29 days 23:59:59.999633 | 1 | 768
+[exit=0  10.1s]
+$ ask lab26-a "When do I deploy to staging?"
+You deploy to the staging cluster on Fridays.
+[exit=0  4.0s]
+$ ask lab26-khong-nho "When do I deploy to staging?"
+I don't know when you deploy to staging.
+[exit=0  3.6s]
+$ mem
+kagent/lab26-a | admin@kagent.dev | The user deploys to the staging cluster on Fridays. | 2026-11-30 01:07:56 | 29 days 23:59:59.999633 | 2 | 768
+[exit=0  0.1s]
+
+########## [khoi 7, dong 119] D — Không chia sẻ giữa agent và giữa user
+$ ask lab26-b "When do I deploy to staging?"
+I don't know when you deploy to staging.
+[exit=0  5.8s]
+$ ask lab26-a "When do I deploy to staging?" --user-id $KHACH
+I don't know when you deploy to staging.
+[exit=0  6.2s]
+$ ask lab26-a "Remember that my favourite region is Singapore." --user-id $KHACH
+I have remembered that your favourite region is Singapore.
+[exit=0  21.4s]
+$ sleep 10; mem
+kagent/lab26-a | admin@kagent.dev | The user deploys to the staging cluster on Fridays. | 2026-11-30 01:07:56 | 29 days 23:59:59.999633 | 2 | 768
+kagent/lab26-a | khach@example.com | User's favourite region is Singapore. | 2026-11-30 01:08:30 | 29 days 23:59:59.999761 | 1 | 768
+[exit=0  10.1s]
+
+########## [khoi 8, dong 129] E — Liệt kê và xoá bằng `MemoryService`
+$ mlist lab26-a | jq -c '.memories[]? | {content, accessCount, expiresAt}'
+{"content":"The user deploys to the staging cluster on Fridays.","accessCount":"2","expiresAt":"2026-12-30T01:07:55.953314Z"}
+[exit=0  0.0s]
+$ mlist lab26-a $KHACH | jq -c '.memories[]? | {content, accessCount, expiresAt}'
+{"content":"User's favourite region is Singapore.","accessCount":"1","expiresAt":"2026-12-30T01:08:29.524267Z"}
+[exit=0  0.0s]
+$ grpcurl -plaintext -d '{"agent_name": "lab26-a"}' localhost:8083 kagent.runtime.v1.MemoryService/Delete
+{
+  "status": "deleted"
+}
+[exit=0  0.0s]
+$ mem
+kagent/lab26-a | admin@kagent.dev | The user deploys to the staging cluster on Fridays. | 2026-11-30 01:07:56 | 29 days 23:59:59.999633 | 2 | 768
+kagent/lab26-a | khach@example.com | User's favourite region is Singapore. | 2026-11-30 01:08:30 | 29 days 23:59:59.999761 | 1 | 768
+[exit=0  0.1s]
+$ grpcurl -plaintext -d '{"agent_name": "kagent/lab26-a"}' localhost:8083 kagent.runtime.v1.MemoryService/Delete
+{
+  "status": "deleted"
+}
+[exit=0  0.0s]
+$ mem
+kagent/lab26-a | khach@example.com | User's favourite region is Singapore. | 2026-11-30 01:08:30 | 29 days 23:59:59.999761 | 1 | 768
+[exit=0  0.1s]
+$ ask lab26-a "When do I deploy to staging?"
+I don't know.
+[exit=0  6.4s]
+
+########## [khoi 9, dong 145] F — `ttlDays` chỉ áp dụng cho Session mới
+$ S_30=$(moi lab26-a)
+[exit=0  0.1s]
+$ kubectl -n kagent patch harnesses.api.kagent.dev lab26-memory --type merge -p '{"spec": {"kagent": {"memory": {"ttlDays": 1}}}}'
+harness.api.kagent.dev/lab26-memory patched
+[exit=0  0.1s]
+$ sleep 15; rev lab26-a
+desired=07194dcac943f704193855908436d6eec698813d21c4f66ed38bf5b1711b2a49 latest=07194dcac943f704193855908436d6eec698813d21c4f66ed38bf5b1711b2a49
+[exit=0  15.1s]
+$ S_1=$(moi lab26-a)
+[exit=0  0.1s]
+$ noi $S_30 "Remember that my on-call week is week 12."
+I have noted that your on-call week is week 12.
+[exit=0  5.1s]
+$ noi $S_1 "Remember that my laptop is a ThinkPad."
+I have remembered that your laptop is a ThinkPad.
+[exit=0  3.2s]
+$ del $S_30; del $S_1
+[exit=0  0.3s]
+$ sleep 10
+[exit=0  10.0s]
+$ sql "select left(content, 60), expires_at - created_at from kagent.memory where agent_name = 'kagent/lab26-a' and user_id = 'admin@kagent.dev' order by created_at"
+The user's on-call week is week 12. | 29 days 23:59:59.999757
+The user's laptop is a ThinkPad. | 23:59:59.999941
+[exit=0  0.1s]
+
+########## [khoi 10, dong 205] Dọn dẹp
+$ kagent agent session list; kagent agent session list --user-id $KHACH     # còn Session nào thì: del <ID> [--user-id $KHACH]
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ grpcurl -plaintext -d '{"agent_name": "kagent/lab26-a"}' localhost:8083 kagent.runtime.v1.MemoryService/Delete
+{
+  "status": "deleted"
+}
+[exit=0  0.0s]
+$ grpcurl -plaintext -H "x-user-id: $KHACH" -d '{"agent_name": "kagent/lab26-a"}' localhost:8083 kagent.runtime.v1.MemoryService/Delete
+{
+  "status": "deleted"
+}
+[exit=0  0.0s]
+$ grpcurl -plaintext -d '{"agent_name": "kagent/lab26-b"}' localhost:8083 kagent.runtime.v1.MemoryService/Delete
+{
+  "status": "deleted"
+}
+[exit=0  0.0s]
+$ mem                                  # mong đợi: trống
+[exit=0  0.2s]
+$ kubectl delete -f $M/01-memory.yaml --ignore-not-found
+modelconfig.api.kagent.dev "lab26-embedding" deleted from kagent namespace
+harness.api.kagent.dev "lab26-memory" deleted from kagent namespace
+agent.api.kagent.dev "lab26-a" deleted from kagent namespace
+agent.api.kagent.dev "lab26-b" deleted from kagent namespace
+agent.api.kagent.dev "lab26-khong-nho" deleted from kagent namespace
+[exit=0  0.1s]
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-11-30 08:09:40

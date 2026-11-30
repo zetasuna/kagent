@@ -1,0 +1,14 @@
+# Image có digest đúng định dạng nhưng không tồn tại → golden snapshot không dựng được.
+apiVersion: api.kagent.dev/v1alpha3
+kind: SandboxTemplate
+metadata:
+  name: lab33-hong
+  namespace: kagent
+spec:
+  workload:
+    image: docker.io/library/python@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  substrate:
+    workerPoolRef:
+      name: kagent-default
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/

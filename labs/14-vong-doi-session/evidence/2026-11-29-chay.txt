@@ -1,0 +1,242 @@
+# Lab 14 — chạy lần đầu (2026-11-29), kagent 1.0.1 / Substrate 1.0.0, grpcurl 1.9.4, lệnh nguyên văn README
+
+## A — Tạo, đọc, đổi tên, liệt kê
+$ kubectl apply -f $M/01-agent.yaml
+agent.api.kagent.dev/lab14-agent created
+
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab14-agent --timeout=300s
+agent.api.kagent.dev/lab14-agent condition met
+
+$ t=$(ms); SID=$(kagent agent session create --agent lab14-agent -o json | jq -r '.session.id'); echo "tao sau $(( $(ms) - t )) ms: $SID"
+tao sau 103 ms: 01a22785-4dd2-746a-9d8d-d7595f477d40
+
+$ kagent agent invoke --session "$SID" --task "Remember the number 42. Reply OK."
+OK.
+
+$ kagent agent session get "$SID" -o json | jq '.session'
+{
+  "id": "01a22785-4dd2-746a-9d8d-d7595f477d40",
+  "creator": "admin@kagent.dev",
+  "agent": {
+    "ref": {
+      "namespace": "kagent",
+      "name": "lab14-agent"
+    },
+    "uid": "89543ce9-8669-4b1b-b77f-a1785c6424ea"
+  },
+  "preparedRevision": "48813ebad52cebcc2dcc5b7a9023c8bd30222ded5462dd69615cb22a2e512dde",
+  "a2aAuthority": "session-01a22785-4dd2-746a-9d8d-d7595f477d40.kagent.actors.resources.substrate.ate.dev",
+  "state": "RUNTIME_STATE_READY",
+  "operation": "RUNTIME_OPERATION_NONE",
+  "createdAt": "2026-11-29T13:36:17.373963Z",
+  "updatedAt": "2026-11-29T13:36:17.391733681Z",
+  "contextId": "01a22785-4dd2-746a-9d8d-d7595f477d40"
+}
+
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'","name":"Lab 14 - phien thu"}' localhost:8083 kagent.api.v1.SessionService/UpdateSessionName
+{
+  "session": {
+    "id": "01a22785-4dd2-746a-9d8d-d7595f477d40",
+    "creator": "admin@kagent.dev",
+    "preparedRevision": "48813ebad52cebcc2dcc5b7a9023c8bd30222ded5462dd69615cb22a2e512dde",
+    "a2aAuthority": "session-01a22785-4dd2-746a-9d8d-d7595f477d40.kagent.actors.resources.substrate.ate.dev",
+    "state": "RUNTIME_STATE_READY",
+    "operation": "RUNTIME_OPERATION_NONE",
+    "createdAt": "2026-11-29T13:36:17.373963Z",
+    "updatedAt": "2026-11-29T13:36:18.842713284Z",
+    "name": "Lab 14 - phien thu",
+    "contextId": "01a22785-4dd2-746a-9d8d-d7595f477d40",
+    "agent": {
+      "ref": {
+        "namespace": "kagent",
+        "name": "lab14-agent"
+      },
+      "uid": "89543ce9-8669-4b1b-b77f-a1785c6424ea"
+    }
+  }
+}
+
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'"}' localhost:8083 kagent.api.v1.SessionService/GetSession | jq '.session | {id, name, creator, state, createdAt, updatedAt}'
+{
+  "id": "01a22785-4dd2-746a-9d8d-d7595f477d40",
+  "name": "Lab 14 - phien thu",
+  "creator": "admin@kagent.dev",
+  "state": "RUNTIME_STATE_READY",
+  "createdAt": "2026-11-29T13:36:17.373963Z",
+  "updatedAt": "2026-11-29T13:36:18.842713284Z"
+}
+
+$ kagent agent session list
++--------------------------------------+--------------------+-------+----------------------+
+| ID                                   | AGENT              | STATE | CREATED              |
++--------------------------------------+--------------------+-------+----------------------+
+| 01a22785-4dd2-746a-9d8d-d7595f477d40 | kagent/lab14-agent | READY | 2026-11-29T13:36:17Z |
++--------------------------------------+--------------------+-------+----------------------+
+
+$ kagent agent session list --user-id khach@example.com
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+
+$ grpcurl -plaintext -H 'x-user-id: khach@example.com' -d '{"allCreators":true}' localhost:8083 kagent.api.v1.SessionService/ListSessions | jq '[.sessions[]? | {id, creator, name}]'
+[
+  {
+    "id": "01a22785-4dd2-746a-9d8d-d7595f477d40",
+    "creator": "admin@kagent.dev",
+    "name": "Lab 14 - phien thu"
+  }
+]
+
+## B — Chia sẻ Session (SID=01a22785-4dd2-746a-9d8d-d7595f477d40)
+$ S1=$(grpcurl -plaintext -d '{"sessionId":"'"$SID"'"}' localhost:8083 kagent.api.v1.SessionService/CreateSessionShare)
+
+$ echo "$S1" | jq '.share'
+{
+  "id": "01a22785-8e0a-797d-bc35-09685891b8e5",
+  "sessionId": "01a22785-4dd2-746a-9d8d-d7595f477d40",
+  "createdAt": "2026-11-29T13:36:33.802646050Z"
+}
+
+$ TOKEN1=$(echo "$S1" | jq -r '.token'); SHARE1=$(echo "$S1" | jq -r '.share.id'); echo "token dai ${#TOKEN1} ky tu, share $SHARE1"
+token dai 43 ky tu, share 01a22785-8e0a-797d-bc35-09685891b8e5
+
+$ doc "$SID" khach@example.com "$TOKEN1"
+doc duoc 1 task
+
+$ doc "$SID" khach@example.com
+ERROR:
+  Code: NotFound
+  Message: task not found
+
+$ doc "$SID" admin@kagent.dev
+doc duoc 1 task
+
+$ grpcurl -plaintext -H 'A2A-Version: 1.0' -H 'x-user-id: khach@example.com' -H "x-share-token: $TOKEN1" -d '{"tenant":"kagent/lab14-agent","message":{"messageId":"'"$(uuidgen)"'","role":"ROLE_USER","contextId":"'"$SID"'","parts":[{"text":"Hello"}]}}' localhost:8083 lf.a2a.v1.A2AService/SendMessage
+ERROR:
+  Code: PermissionDenied
+  Message: permission denied
+  Details:
+  1)	{
+    	  "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+    	  "domain": "a2a-protocol.org",
+    	  "reason": "UNAUTHORIZED"
+    	}
+
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'"}' localhost:8083 kagent.api.v1.SessionService/ListSessionShares
+{
+  "shares": [
+    {
+      "id": "01a22785-8e0a-797d-bc35-09685891b8e5",
+      "sessionId": "01a22785-4dd2-746a-9d8d-d7595f477d40",
+      "createdAt": "2026-11-29T13:36:33.802646050Z"
+    }
+  ],
+  "page": {}
+}
+
+$ grpcurl -plaintext -d '{"shareId":"'"$SHARE1"'"}' localhost:8083 kagent.api.v1.SessionService/RevokeSessionShare
+{}
+
+$ doc "$SID" khach@example.com "$TOKEN1"
+Error invoking method "lf.a2a.v1.A2AService/ListTasks": rpc error: code = PermissionDenied desc = failed to query for service descriptor "lf.a2a.v1.A2AService": invalid or expired share token
+
+$ S2=$(grpcurl -plaintext -d '{"sessionId":"'"$SID"'","ttl":"30s"}' localhost:8083 kagent.api.v1.SessionService/CreateSessionShare)
+
+$ echo "$S2" | jq '.share'; TOKEN2=$(echo "$S2" | jq -r '.token')
+{
+  "id": "01a22785-8f05-704c-be2e-9bf1399c25cf",
+  "sessionId": "01a22785-4dd2-746a-9d8d-d7595f477d40",
+  "createdAt": "2026-11-29T13:36:34.053027090Z",
+  "expiresAt": "2026-11-29T13:37:04.053020Z"
+}
+
+$ doc "$SID" khach@example.com "$TOKEN2"
+doc duoc 1 task
+
+$ sleep 35
+
+$ doc "$SID" khach@example.com "$TOKEN2"
+Error invoking method "lf.a2a.v1.A2AService/ListTasks": rpc error: code = PermissionDenied desc = failed to query for service descriptor "lf.a2a.v1.A2AService": invalid or expired share token
+
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'"}' localhost:8083 kagent.api.v1.SessionService/ListSessionShares
+{
+  "shares": [
+    {
+      "id": "01a22785-8f05-704c-be2e-9bf1399c25cf",
+      "sessionId": "01a22785-4dd2-746a-9d8d-d7595f477d40",
+      "createdAt": "2026-11-29T13:36:34.053027090Z",
+      "expiresAt": "2026-11-29T13:37:04.053020Z"
+    }
+  ],
+  "page": {}
+}
+
+## C — Giới hạn của operator và Session nhàn rỗi
+$ helm upgrade kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent --version 1.0.1 -n kagent --reuse-values --set config.sessions.idleTtl=120s --set config.sessions.expirationInterval=15s --set config.sessions.shareMaxTtl=300s 2>&1 | grep -v -i "warning: would violate" | tail -6
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+
+$ kubectl -n kagent rollout status deploy/kagent-controller --timeout=300s
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-controller" successfully rolled out
+
+$ kubectl -n kagent get configmap kagent-controller -o jsonpath='{.data.controller\.yaml}' | yq '.sessions'
+expirationInterval: 15s
+idleTtl: 120s
+shareMaxTtl: 300s
+
+(chạy lại port-forward ở terminal 1)
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'","ttl":"3600s"}' localhost:8083 kagent.api.v1.SessionService/CreateSessionShare
+ERROR:
+  Code: InvalidArgument
+  Message: share ttl must not exceed 5m0s
+
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'"}' localhost:8083 kagent.api.v1.SessionService/CreateSessionShare | jq '.share'
+{
+  "id": "01a22787-1a3f-799f-bcb7-eae25b56f4b0",
+  "sessionId": "01a22785-4dd2-746a-9d8d-d7595f477d40",
+  "createdAt": "2026-11-29T13:38:15.231700243Z",
+  "expiresAt": "2026-11-29T13:43:15.231631Z"
+}
+
+$ SID2=$(kagent agent session create --agent lab14-agent -o json | jq -r '.session.id'); t=$(ms); echo "$SID2"
+01a22787-3ca9-7ed9-8eef-03b936bdf18f
+
+$ until ! kagent agent session get "$SID2" >/dev/null 2>&1; do sleep 5; done; echo "SID2 bi xoa sau $(( ($(ms) - t) / 1000 )) s"
+SID2 bi xoa sau 131 s
+
+$ kagent agent session list
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'"}' localhost:8083 kagent.api.v1.SessionService/ListSessionShares
+{
+  "page": {}
+}
+
+## Trả cấu hình về như cũ
+$ source .env && ./scripts/kagent-setup.sh
+EXIT=0  43 s
+$ kubectl -n kagent get configmap kagent-controller -o jsonpath='{.data.controller\.yaml}' | yq '.sessions'
+idleTtl: 604800s
+shareMaxTtl: 0s
+
+(chạy lại port-forward)
+## Dọn dẹp
+$ kubectl -n kagent delete -f $M/01-agent.yaml --ignore-not-found
+agent.api.kagent.dev "lab14-agent" deleted from kagent namespace
+
+$ kagent agent session list
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+

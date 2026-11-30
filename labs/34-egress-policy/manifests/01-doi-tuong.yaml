@@ -1,0 +1,39 @@
+# Agent, SandboxTemplate (python, có urllib để gửi header) và Secret token GIẢ cho lab 34.
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab34-agent
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Agent thu egress
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |
+        When asked to run a command, use your bash tool, run exactly what was given,
+        and reply with only the raw output.
+  harnessRef:
+    name: kagent-default
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: SandboxTemplate
+metadata:
+  name: lab34-python
+  namespace: kagent
+spec:
+  workload:
+    image: docker.io/library/python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+  substrate:
+    workerPoolRef:
+      name: kagent-default
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: lab34-token
+  namespace: kagent
+stringData:
+  token: token-gia-lab34

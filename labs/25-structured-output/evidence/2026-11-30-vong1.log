@@ -1,0 +1,232 @@
+# Lab 25 — vong1 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 08:02:08 · labs/25-structured-output/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 42] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 46] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ M=labs/25-structured-output/manifests
+[exit=0  0.0s]
+$ SHA=kagent.dev/a2a/output-schema-sha256
+[exit=0  0.0s]
+$ cond() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='{range .status.conditions[*]}{.type}={.status} [{.reason}] {.message}{"\n"}{end}'; }
+[exit=0  0.0s]
+$ rev() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='gen={.metadata.generation} desired={.status.desiredRevision} latest={.status.latestSuccessfulRevision}{"\n"}'; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ # Hỏi agent trong Session mới rồi xoá Session. Gặp 429 (key free tier: 15 request/phút, agent dùng tool gọi model nhiều lần
+$ # mỗi lượt) hoặc 503 (Google quá tải) thì chờ 60 s (hết một cửa sổ quota) rồi hỏi lại, tối đa 4 lần
+$ ask() { local sid out i; for i in 1 2 3 4; do sid=$(kagent agent session create --agent "$1" -o json | jq -r '.session.id'); out=$(kagent agent invoke --session "$sid" --task "$2" 2>&1); del "$sid"; printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ moi() { kagent agent session create --agent "$1" -o json | jq -r '.session.id'; }
+[exit=0  0.0s]
+$ # noi $S "cau hoi": hỏi tiếp trong Session có sẵn; gặp 429/503 thì chờ 60 s rồi hỏi lại (tối đa 4 lần)
+$ noi() { local out i; for i in 1 2 3 4; do out=$(kagent agent invoke --session "$1" --task "$2" 2>&1); printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ # phan <agent> "<cau hoi>": in part cuối của câu trả lời (data, mediaType, digest schema)
+$ phan() { local sid; sid=$(moi "$1"); kagent agent invoke --session "$sid" --task "$2" -o json | jq -c --arg k "$SHA" '.task.artifacts[-1].parts[-1] | {data, mediaType, sha: .metadata[$k]}'; del "$sid"; }
+[exit=0  0.0s]
+$ # mcp <tool> '<json>': gọi kagent MCP server (đọc lịch sử Session)
+$ mcp() { curl -s -X POST http://localhost:8083/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+$   -d "$(jq -nc --arg n "$1" --argjson a "$2" '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: $n, arguments: $a}}')" | sed -n 's/^data: //p' | jq '.result.structuredContent // .result'; }
+[exit=0  0.0s]
+$ # cho_rev <agent> <revision cu>: chờ latestSuccessfulRevision khác revision cũ (tối đa 3 phút)
+$ cho_rev() { local i; for i in $(seq 90); do [ "$(kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='{.status.latestSuccessfulRevision}')" != "$2" ] && { rev "$1"; return 0; }; sleep 2; done; echo "het gio, revision van la $2"; }
+[exit=0  0.0s]
+
+########## [khoi 3, dong 72] A — Schema inline
+$ kubectl apply -f $M/01-inline.yaml
+agenttemplate.api.kagent.dev/lab25-so-hoc created
+agent.api.kagent.dev/lab25-so-hoc created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab25-so-hoc --timeout=300s
+agent.api.kagent.dev/lab25-so-hoc condition met
+[exit=0  2.6s]
+$ ask lab25-so-hoc "What is 3 plus 5?"
+{"answer":8,"explanation":"The sum of 3 and 5 is 8."}
+[exit=0  4.4s]
+$ phan lab25-so-hoc "What is 3 plus 5?"
+{"data":{"answer":8,"explanation":"3 plus 5 equals 8."},"mediaType":"application/json","sha":"59a6341782be5eacb0762a62133c7b45ec785770392216e712f109f11afb6a1b"}
+[exit=0  1.9s]
+$ ask lab25-so-hoc "What is 7 divided by 2?"
+{"answer":3,"explanation":"7 divided by 2 is 3.5, and the integer part of this result is 3."}
+[exit=0  4.4s]
+$ curl -s http://localhost:8083/agents/kagent/lab25-so-hoc/.well-known/agent-card.json | jq -c '{defaultOutputModes}'
+{"defaultOutputModes":["application/json"]}
+[exit=0  0.1s]
+
+########## [khoi 4, dong 86] B — Schema trong ConfigMap
+$ kubectl apply -f $M/02-configmap.yaml
+configmap/lab25-schemas created
+agent.api.kagent.dev/lab25-chia-se created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab25-chia-se --timeout=300s
+agent.api.kagent.dev/lab25-chia-se condition met
+[exit=0  3.0s]
+$ phan lab25-chia-se "What is 3 plus 5?"
+{"data":{"answer":8,"explanation":"The sum of 3 and 5 is 8."},"mediaType":"application/json","sha":"59a6341782be5eacb0762a62133c7b45ec785770392216e712f109f11afb6a1b"}
+[exit=0  4.4s]
+
+########## [khoi 5, dong 94] C — API chặn
+$ kubectl apply --dry-run=server -f $M/03-api-tu-choi.yaml
+Error from server (Invalid): error when creating "labs/25-structured-output/manifests/03-api-tu-choi.yaml": AgentTemplate.api.kagent.dev "lab25-hai-nguon" is invalid: spec: Invalid value: at most one of the fields in [outputSchema outputSchemaFrom] may be set
+Error from server (Invalid): error when creating "labs/25-structured-output/manifests/03-api-tu-choi.yaml": AgentTemplate.api.kagent.dev "lab25-strict-rong" is invalid: spec: Invalid value: outputSchemaStrict requires outputSchema or outputSchemaFrom
+[exit=1  0.1s]
+
+########## [khoi 6, dong 101] D — Controller chặn
+$ kubectl apply -f $M/04-controller-tu-choi.yaml
+agent.api.kagent.dev/lab25-oneof created
+agent.api.kagent.dev/lab25-minimum created
+agent.api.kagent.dev/lab25-goc-mang created
+agent.api.kagent.dev/lab25-gemini-enum created
+agent.api.kagent.dev/lab25-gemini-anyof created
+agent.api.kagent.dev/lab25-gemini-items created
+agent.api.kagent.dev/lab25-strict created
+agent.api.kagent.dev/lab25-codex created
+agent.api.kagent.dev/lab25-thieu-key created
+[exit=0  0.2s]
+$ sleep 20
+[exit=0  20.0s]
+$ for a in lab25-oneof lab25-minimum lab25-goc-mang lab25-gemini-enum lab25-gemini-anyof lab25-gemini-items lab25-strict lab25-codex lab25-thieu-key; do
+$   echo "== $a"; cond $a | grep -E '^(ResolvedRefs|Compatible)='; done
+== lab25-oneof
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] invalid output schema: schema does not match the portable output profile: validating root: validating /allOf/0: validating /$defs/schema: validating /$defs/schema/properties/properties: validating /$defs/schema/properties/properties/additionalProperties: validating /$defs/schema: unexpected additional properties ["oneOf"]
+== lab25-minimum
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] invalid output schema: schema does not match the portable output profile: validating root: validating /allOf/0: validating /$defs/schema: validating /$defs/schema/properties/properties: validating /$defs/schema/properties/properties/additionalProperties: validating /$defs/schema: unexpected additional properties ["minimum"]
+== lab25-goc-mang
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] invalid output schema: schema does not match the portable output profile: validating root: validating /properties/type: const: array does not equal object
+== lab25-gemini-enum
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] output schema for Gemini: /properties/muc must have exactly one type, such as "string" or ["string", "null"] (Go ADK's set_model_response check rejects a node with no type, a type list with more than one non-null type, anyOf, and type null)
+== lab25-gemini-anyof
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] output schema for Gemini: /properties/v must have exactly one type, such as "string" or ["string", "null"] (Go ADK's set_model_response check rejects a node with no type, a type list with more than one non-null type, anyOf, and type null)
+== lab25-gemini-items
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] output schema for Gemini: /properties/tags must set items (Go ADK's set_model_response check rejects an array without items)
+== lab25-strict
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] outputSchemaStrict: the root object must set additionalProperties to false
+== lab25-codex
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] Harness runtime "codex" does not support structured output
+== lab25-thieu-key
+ResolvedRefs=False [ReferenceResolutionFailed] resolve output schema ConfigMap "lab25-schemas": key "khong-co-key-nay" not found
+Compatible=False [Blocked] blocked by ResolvedRefs
+[exit=0  0.5s]
+
+########## [khoi 7, dong 115] E — Đổi schema trong ConfigMap
+$ S_CU=$(moi lab25-chia-se); echo "S_CU=$S_CU"
+S_CU=01a229f9-e963-7d9c-b8f0-31ab258114a7
+[exit=0  0.1s]
+$ R1=$(kubectl -n kagent get agents.api.kagent.dev lab25-chia-se -o jsonpath='{.status.latestSuccessfulRevision}'); rev lab25-chia-se
+gen=1 desired=e1bc6144b0554a58c90187b9f58b466c20e20e892127664811112c4209399156 latest=e1bc6144b0554a58c90187b9f58b466c20e20e892127664811112c4209399156
+[exit=0  0.1s]
+$ kubectl apply -f $M/07-configmap-v2.yaml
+configmap/lab25-schemas configured
+[exit=0  0.2s]
+$ cho_rev lab25-chia-se $R1
+gen=1 desired=9fc295c0a3774b42d59f3792f4afc5c20ddd7fc91c9a63e5a116ea7641162373 latest=9fc295c0a3774b42d59f3792f4afc5c20ddd7fc91c9a63e5a116ea7641162373
+[exit=0  16.6s]
+$ noi $S_CU "What is 3 plus 5 apples?"
+{"answer":8,"explanation":"Three plus five equals eight."}
+[exit=0  1.6s]
+$ ask lab25-chia-se "What is 3 plus 5 apples?"
+{"answer":8,"explanation":"Three plus five equals eight.","unit":"apples"}
+[exit=0  4.2s]
+$ R2=$(kubectl -n kagent get agents.api.kagent.dev lab25-chia-se -o jsonpath='{.status.latestSuccessfulRevision}')
+[exit=0  0.1s]
+$ kubectl apply -f $M/08-configmap-hong.yaml
+configmap/lab25-schemas configured
+[exit=0  0.2s]
+$ sleep 20; rev lab25-chia-se; cond lab25-chia-se | grep -E '^(Compatible|Ready)='
+gen=1 desired= latest=9fc295c0a3774b42d59f3792f4afc5c20ddd7fc91c9a63e5a116ea7641162373
+Compatible=False [UnsupportedConfiguration] invalid output schema: schema does not match the portable output profile: validating root: validating /allOf/0: validating /$defs/schema: validating /$defs/schema/properties/properties: validating /$defs/schema/properties/properties/additionalProperties: validating /$defs/schema: unexpected additional properties ["oneOf"]
+Ready=False [Blocked] blocked by Compatible
+[exit=0  20.1s]
+$ ask lab25-chia-se "What is 3 plus 5 apples?"
+{"answer":8,"explanation":"Adding 3 and 5 results in a total of 8 apples.","unit":"apples"}
+[exit=0  4.1s]
+$ del $S_CU
+[exit=0  0.1s]
+
+########## [khoi 8, dong 133] F — Câu trả lời sai schema
+$ kubectl apply -f $M/05-pattern.yaml
+agent.api.kagent.dev/lab25-ticket created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab25-ticket --timeout=300s
+agent.api.kagent.dev/lab25-ticket condition met
+[exit=0  7.5s]
+$ S=$(moi lab25-ticket); echo "S=$S"
+S=01a229fa-bf95-7a59-9a98-50d024ff907f
+[exit=0  0.1s]
+$ noi $S "Create a ticket with ID OPS-42 for: disk full on node 3."
+{"summary":"disk full on node 3","ticket":"OPS-42"}
+[exit=0  2.8s]
+$ noi $S "Create a ticket with ID TICKET-abc for: memory leak in checkout."
+agent run failed: Error 503, Message: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later., Status: UNAVAILABLE, Details: []
+Error: session task 01a229fa-cc90-7a66-8bf2-bd09e5bb50a9 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+processor failed: output_validation_failed: root agent output does not conform to its schema
+Error: session task 01a229fb-c20b-76cd-8690-b7aad3a569e2 ended in TASK_STATE_FAILED
+[exit=0  64.7s]
+$ mcp get_session '{"session_id":"'$S'"}' | grep -o -E 'set_model_response|TICKET-abc' | sort | uniq -c
+      2 set_model_response
+      2 TICKET-abc
+[exit=0  0.0s]
+$ del $S
+[exit=0  2.2s]
+
+########## [khoi 9, dong 149] G — Agent gốc có schema chuyển lượt cho subagent
+$ kubectl apply -f $M/06-subagent.yaml
+agenttemplate.api.kagent.dev/lab25-chuyen-gia created
+agent.api.kagent.dev/lab25-goc created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab25-goc --timeout=300s
+agent.api.kagent.dev/lab25-goc condition met
+[exit=0  10.1s]
+$ ask lab25-goc "Who was the first emperor of Rome?"
+output_validation_failed: root agent produced no result artifact
+Augustus, born Octavius, was the first emperor of Rome.
+Error: session task 01a229fb-f94c-7836-84a3-484c5273290a ended in TASK_STATE_FAILED
+[exit=0  5.4s]
+$ ask lab25-goc "What is 6 times 7?"
+{"answer":42,"explanation":"6 times 7 equals 42."}
+[exit=0  4.0s]
+
+########## [khoi 10, dong 206] Dọn dẹp
+$ kagent agent session list          # còn Session nào thì: del <ID>
++--------------------------------------+------------------+-------+----------------------+
+| ID                                   | AGENT            | STATE | CREATED              |
++--------------------------------------+------------------+-------+----------------------+
+| 01a228f3-9d80-7658-af8a-23f9ccd13535 | kagent/lab24-ops | READY | 2026-11-29T20:16:23Z |
++--------------------------------------+------------------+-------+----------------------+
+[exit=0  0.1s]
+$ kubectl delete -f $M/06-subagent.yaml -f $M/05-pattern.yaml -f $M/04-controller-tu-choi.yaml -f $M/02-configmap.yaml -f $M/01-inline.yaml --ignore-not-found
+agenttemplate.api.kagent.dev "lab25-chuyen-gia" deleted from kagent namespace
+agent.api.kagent.dev "lab25-goc" deleted from kagent namespace
+agent.api.kagent.dev "lab25-ticket" deleted from kagent namespace
+agent.api.kagent.dev "lab25-oneof" deleted from kagent namespace
+agent.api.kagent.dev "lab25-minimum" deleted from kagent namespace
+agent.api.kagent.dev "lab25-goc-mang" deleted from kagent namespace
+agent.api.kagent.dev "lab25-gemini-enum" deleted from kagent namespace
+agent.api.kagent.dev "lab25-gemini-anyof" deleted from kagent namespace
+agent.api.kagent.dev "lab25-gemini-items" deleted from kagent namespace
+agent.api.kagent.dev "lab25-strict" deleted from kagent namespace
+agent.api.kagent.dev "lab25-codex" deleted from kagent namespace
+agent.api.kagent.dev "lab25-thieu-key" deleted from kagent namespace
+configmap "lab25-schemas" deleted from kagent namespace
+agent.api.kagent.dev "lab25-chia-se" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab25-so-hoc" deleted from kagent namespace
+agent.api.kagent.dev "lab25-so-hoc" deleted from kagent namespace
+[exit=0  1.3s]
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-11-30 08:05:19

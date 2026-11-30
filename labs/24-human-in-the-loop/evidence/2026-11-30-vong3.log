@@ -1,0 +1,545 @@
+# Lab 24 — vong3 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 07:50:54 · labs/24-human-in-the-loop/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 45] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 49] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ export PATH=$PWD/.runs/grpcurl:$PATH      # grpcurl tải ở lab 14 (vô hại nếu đã cài bằng dnf)
+[exit=0  0.0s]
+$ M=labs/24-human-in-the-loop/manifests
+[exit=0  0.0s]
+$ C=oci://ghcr.io/kagent-dev/kagent/helm/kagent
+[exit=0  0.0s]
+$ B=.runs/lab24; mkdir -p $B                                   # phản hồi gần nhất lưu ở $B/last.json
+[exit=0  0.0s]
+$ HX=https://kagent.dev/extensions/hitl/v1
+[exit=0  0.0s]
+$ cond() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='{range .status.conditions[*]}{.type}={.status} [{.reason}] {.message}{"\n"}{end}'; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ # Hỏi agent trong Session mới rồi xoá Session. Gặp 429 (key free tier: 15 request/phút, agent dùng tool gọi model nhiều lần
+$ # mỗi lượt) hoặc 503 (Google quá tải) thì chờ 60 s (hết một cửa sổ quota) rồi hỏi lại, tối đa 4 lần
+$ ask() { local sid out i; for i in 1 2 3 4; do sid=$(kagent agent session create --agent "$1" -o json | jq -r '.session.id'); out=$(kagent agent invoke --session "$sid" --task "$2" 2>&1); del "$sid"; printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ cms() { kubectl -n lab24 get configmaps -o name | grep cau-hinh | tr '\n' ' '; echo; }
+[exit=0  0.0s]
+$ actors() { kubectl ate get actors --atespace kagent 2>/dev/null | awk 'NR == 1 || /lab24/'; }
+[exit=0  0.0s]
+$ # --- client A2A qua gRPC ---
+$ # a2a <json> [hitl]: gửi SendMessage (thêm header extension nếu có tham số 2), lưu phản hồi, in tóm tắt
+$ a2a() { local h=(-H 'A2A-Version: 1.0'); [ -n "$2" ] && h+=(-H "A2A-Extensions: $HX")
+$   grpcurl -plaintext "${h[@]}" -d "$1" localhost:8083 lf.a2a.v1.A2AService/SendMessage >| $B/last.json; xem; }
+[exit=0  0.0s]
+$ # xem: tóm tắt $B/last.json — task, Session (ctx), trạng thái, text, payload HITL
+$ xem() { jq -c --arg x "$HX" '(.task // .) | {task: .id, ctx: .contextId, state: .status.state, text: ([.status.message.parts[]?.text] | join(" ") | .[0:300]), hitl: .status.message.metadata[$x]}' $B/last.json; }
+[exit=0  0.0s]
+$ # gui1 <agent> "<tin nhan>" [hitl]: mở Session mới
+$ gui1() { a2a "$(jq -nc --arg t "kagent/$1" --arg id "$(uuidgen)" --arg m "$2" --arg x "$HX" --arg e "${3:-}" '{tenant: $t, message: {messageId: $id, role: "ROLE_USER", parts: [{text: $m}]}} | if $e != "" then .message.extensions = [$x] else . end')" "${3:-}"; }
+[exit=0  0.0s]
+$ # gui <agent> "<tin nhan>" [hitl]: như gui1; task FAILED vì 429/503 (quota free tier, Google quá tải) thì xoá Session đó,
+$ # chờ 60 s rồi gửi lại (tối đa 4 lần)
+$ gui() { local i; for i in 1 2 3 4; do gui1 "$@"; jq -e '(.task // .) | .status.state == "TASK_STATE_FAILED" and ([.status.message.parts[]?.text] | join(" ") | test("Error (429|503)"))' $B/last.json >/dev/null || return 0; del "$(ctx)"; echo "(Gemini 429/503 - cho 60 s roi gui lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ # tiep <agent> '<payload>': trả lời task đang chờ trong $B/last.json (cùng taskId, contextId)
+$ tiep() { a2a "$(jq -c --arg t "kagent/$1" --arg id "$(uuidgen)" --arg x "$HX" --argjson p "$2" '(.task // .) as $k | {tenant: $t, message: {messageId: $id, role: "ROLE_USER", taskId: $k.id, contextId: $k.contextId, extensions: [$x], metadata: {($x): $p}, parts: [{text: "response"}]}}' $B/last.json)" hitl; }
+[exit=0  0.0s]
+$ # duyet <agent> true|false ["ly do"]: quyết định mọi tool trong yêu cầu (dùng nested.tools nếu có)
+$ duyet() { tiep "$1" "$(jq -c --arg x "$HX" --argjson ok "$2" --arg r "${3:-}" '{type: "tool_approval_response", approvals: [(.task // .).status.message.metadata[$x] | (.nested.tools // .tools)[] | {id, approved: $ok} + (if $r != "" then {rejection_reason: $r} else {} end)]}' $B/last.json)"; }
+[exit=0  0.0s]
+$ # chon <agent> "<dap an>": trả lời ask_user_request
+$ chon() { tiep "$1" "$(jq -c --arg x "$HX" --arg a "$2" '{type: "ask_user_response", id: (.task // .).status.message.metadata[$x].id, answers: [{answer: [$a]}]}' $B/last.json)"; }
+[exit=0  0.0s]
+$ ctx() { jq -r '(.task // .).contextId' $B/last.json; }      # Session ID của phản hồi gần nhất
+[exit=0  0.0s]
+
+########## [khoi 3, dong 89] A — Tạo đối tượng và agent
+$ kubectl apply -f $M/01-doi-tuong.yaml -f $M/02-agents.yaml
+namespace/lab24 created
+configmap/cau-hinh-cu-1 created
+configmap/cau-hinh-cu-2 created
+configmap/cau-hinh-cu-3 created
+agent.api.kagent.dev/lab24-ops created
+agent.api.kagent.dev/lab24-hoi created
+agenttemplate.api.kagent.dev/lab24-don-dep created
+agent.api.kagent.dev/lab24-cha created
+[exit=0  0.2s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab24-ops agents.api.kagent.dev/lab24-hoi agents.api.kagent.dev/lab24-cha --timeout=300s
+agent.api.kagent.dev/lab24-ops condition met
+agent.api.kagent.dev/lab24-hoi condition met
+agent.api.kagent.dev/lab24-cha condition met
+[exit=0  12.2s]
+$ cms
+configmap/cau-hinh-cu-1 configmap/cau-hinh-cu-2 configmap/cau-hinh-cu-3 
+[exit=0  0.1s]
+$ grpcurl -plaintext -H 'A2A-Version: 1.0' -d '{"tenant":"kagent/lab24-ops"}' localhost:8083 lf.a2a.v1.A2AService/GetExtendedAgentCard | jq '.capabilities.extensions'
+[
+  {
+    "uri": "https://kagent.dev/extensions/hitl/v1",
+    "description": "Human approval and user input",
+    "params": {}
+  },
+  {
+    "uri": "https://kagent.dev/extensions/usage/v1",
+    "description": "Task-lifetime token usage",
+    "params": {}
+  }
+]
+[exit=0  0.1s]
+
+########## [khoi 4, dong 99] B — Client không bật extension
+$ ask lab24-ops "Delete the configmap cau-hinh-cu-1 in namespace lab24."
+Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)
+Input required to continue this Session.
+[exit=0  56.2s]
+$ cms
+configmap/cau-hinh-cu-1 configmap/cau-hinh-cu-2 configmap/cau-hinh-cu-3 
+[exit=0  0.0s]
+$ gui lab24-ops "Delete the configmap cau-hinh-cu-1 in namespace lab24."
+{"task":"01a229f0-0997-72c9-a019-34c83213e048","ctx":"01a229f0-082b-70e7-b422-ab3043a1fcbd","state":"TASK_STATE_INPUT_REQUIRED","text":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","hitl":null}
+[exit=0  2.3s]
+$ cms
+configmap/cau-hinh-cu-1 configmap/cau-hinh-cu-2 configmap/cau-hinh-cu-3 
+[exit=0  0.1s]
+$ del $(ctx)
+[exit=0  0.1s]
+
+########## [khoi 5, dong 114] C — Duyệt
+$ gui lab24-ops "Delete the configmap cau-hinh-cu-1 in namespace lab24." hitl
+{"task":"01a229f0-1304-75c1-b237-9e1f5250030f","ctx":"01a229f0-1211-70e8-8537-5e29d5a906b2","state":"TASK_STATE_INPUT_REQUIRED","text":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","hitl":{"hint":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","tools":[{"args":{"namespace":"lab24","resource_name":"cau-hinh-cu-1","resource_type":"configmap"},"call_id":"call_325442482685883557","id":"adk-f70b5abd-4e2b-48e4-bb95-a815a4d95c89","name":"k8s_delete_resource"}],"type":"tool_approval_request"}}
+[exit=0  1.6s]
+$ actors
+ATESPACE   NAME                                           TEMPLATE                        STATE                   WORKER POD   WORKER IPS   VERSION   AGE
+kagent     session-01a228f3-9d80-7658-af8a-23f9ccd13535   kagent/lab24-ops-13c804413f44   ACTOR_STATE_SUSPENDED   <none>                    6         4h35m
+kagent     session-01a229f0-1211-70e8-8537-5e29d5a906b2   kagent/lab24-ops-41c5acdef6ca   ACTOR_STATE_SUSPENDED   <none>                    5         1s
+[exit=0  0.1s]
+$ duyet lab24-ops true
+{"task":"01a229f0-1304-75c1-b237-9e1f5250030f","ctx":"01a229f0-1211-70e8-8537-5e29d5a906b2","state":"TASK_STATE_COMPLETED","text":"","hitl":null}
+[exit=0  3.1s]
+$ cms
+configmap/cau-hinh-cu-2 configmap/cau-hinh-cu-3 
+[exit=0  0.1s]
+$ del $(ctx)
+[exit=0  2.2s]
+
+########## [khoi 6, dong 128] D — Từ chối kèm lý do
+$ gui lab24-ops "Delete the configmap cau-hinh-cu-2 in namespace lab24." hitl
+{"task":"01a229f0-2ed5-74fb-89ac-f8e1694eae91","ctx":"01a229f0-2dc8-7631-9ffb-31685acc4e38","state":"TASK_STATE_FAILED","text":"agent run failed: Error 503, Message: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later., Status: UNAVAILABLE, Details: []","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a229f1-51f2-7a53-934f-4ff4f6262cc4","ctx":"01a229f1-50dc-7f3f-9b58-b96bf266d471","state":"TASK_STATE_INPUT_REQUIRED","text":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","hitl":{"hint":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","tools":[{"args":{"namespace":"lab24","resource_name":"cau-hinh-cu-2","resource_type":"configmap"},"call_id":"call_6150329153373101322","id":"adk-f14ac6e5-1001-471c-a4de-7ed1f6a495a2","name":"k8s_delete_resource"}],"type":"tool_approval_request"}}
+[exit=0  76.4s]
+$ duyet lab24-ops false "Khong xoa: cau-hinh-cu-2 van dang duoc ung dung billing dung."
+{"task":"01a229f1-51f2-7a53-934f-4ff4f6262cc4","ctx":"01a229f1-50dc-7f3f-9b58-b96bf266d471","state":"TASK_STATE_COMPLETED","text":"","hitl":null}
+[exit=0  2.0s]
+$ cms
+configmap/cau-hinh-cu-2 configmap/cau-hinh-cu-3 
+[exit=0  0.1s]
+$ del $(ctx)
+[exit=0  2.2s]
+
+########## [khoi 7, dong 138] E — Tool đọc không bị dừng
+$ gui lab24-ops "List the configmaps in namespace lab24." hitl
+{"task":"01a229f1-6a20-75fb-8e6a-b2f266051d53","ctx":"01a229f1-6920-7de8-99ad-4b7a787a7806","state":"TASK_STATE_COMPLETED","text":"","hitl":null}
+[exit=0  5.1s]
+$ del $(ctx)
+[exit=0  0.2s]
+
+########## [khoi 8, dong 146] F — `ask_user`
+$ gui lab24-hoi "Scale the web deployment to 3 replicas." hitl
+{"task":"01a229f1-7ee3-7e68-a6f4-5430902d4245","ctx":"01a229f1-7d98-7861-b06a-a74906f741e4","state":"TASK_STATE_INPUT_REQUIRED","text":"Which environment?","hitl":{"id":"adk-d280e581-a7ec-4c63-9b21-9cee683317c8","questions":[{"choices":["development","staging","production"],"multiple":false,"question":"Which environment?"}],"type":"ask_user_request"}}
+[exit=0  1.5s]
+$ chon lab24-hoi staging
+{"task":"01a229f1-7ee3-7e68-a6f4-5430902d4245","ctx":"01a229f1-7d98-7861-b06a-a74906f741e4","state":"TASK_STATE_COMPLETED","text":"","hitl":null}
+[exit=0  1.9s]
+$ del $(ctx)
+[exit=0  2.2s]
+$ ask lab24-hoi "Scale the web deployment to 3 replicas."
+Which environment?
+Input required to continue this Session.
+[exit=0  4.1s]
+
+########## [khoi 9, dong 159] G — Pause của subagent
+$ gui lab24-cha "Delete the configmap cau-hinh-cu-3 in namespace lab24." hitl
+{"task":"01a229f1-a440-739b-8ac0-2c8d755fa07a","ctx":"01a229f1-a348-7478-bc95-188d90045227","state":"TASK_STATE_INPUT_REQUIRED","text":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","hitl":{"hint":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","tools":[{"args":{"namespace":"lab24","resource_name":"cau-hinh-cu-3","resource_type":"configmap"},"call_id":"call_16443974576221790321","id":"adk-77b1d327-8caa-4f0b-b3cc-dc6275a545ee","name":"k8s_delete_resource"}],"type":"tool_approval_request"}}
+[exit=0  3.3s]
+$ jq --arg x "$HX" '(.task // .).status.message.metadata[$x].nested | {subagent_name, task_id, tools: [.tools[]?.name]}' $B/last.json
+{
+  "subagent_name": null,
+  "task_id": null,
+  "tools": []
+}
+[exit=0  0.0s]
+$ duyet lab24-cha false "Chi thu nested, khong xoa."
+{"task":"01a229f1-a440-739b-8ac0-2c8d755fa07a","ctx":"01a229f1-a348-7478-bc95-188d90045227","state":"TASK_STATE_INPUT_REQUIRED","text":"Bạn có chắc chắn muốn xóa ConfigMap 'cau-hinh-cu-3' trong namespace 'lab24' không? Hành động này không thể hoàn tác.","hitl":{"id":"adk-282acb85-e576-4f4e-89a6-8e92be014b32","questions":[{"choices":[],"multiple":false,"question":"Bạn có chắc chắn muốn xóa ConfigMap 'cau-hinh-cu-3' trong namespace 'lab24' không? Hành động này không thể hoàn tác."}],"type":"ask_user_request"}}
+[exit=0  2.9s]
+$ cms
+configmap/cau-hinh-cu-2 configmap/cau-hinh-cu-3 
+[exit=0  0.1s]
+$ del $(ctx)
+[exit=0  2.2s]
+
+########## [khoi 10, dong 177] I — Tắt `ask_user` toàn cục
+$ R=$(kubectl -n kagent get agents.api.kagent.dev lab24-hoi -o jsonpath='{.status.latestSuccessfulRevision}')
+[exit=0  0.1s]
+$ helm upgrade kagent $C --version 1.0.1 -n kagent --reuse-values --set config.runtimeDefaults.builtinTools.disableAskUser=true
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+Release "kagent" has been upgraded. Happy Helming!
+NAME: kagent
+LAST DEPLOYED: Mon Nov 30 07:54:01 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 23
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+################################################################################
+#                            KAGENT DEPLOYED                                  #
+################################################################################
+
+Kagent has been successfully deployed to namespace: kagent
+
+ACCESSING THE UI:
+  1. Forward the UI service port:
+     kubectl -n kagent port-forward service/kagent-ui 8080:8080
+
+  2. Open your browser and visit:
+     http://localhost:8080
+
+ACCESSING THE CONTROLLER:
+  kubectl -n kagent port-forward service/kagent-controller 8083:8083
+
+  API and gateway URL: http://localhost:8083
+
+The controller port serves native gRPC, gRPC-Web, A2A, MCP, and health.
+
+DEPLOYED COMPONENTS:
+  - Controller: kagent-controller (manages Kubernetes resources)
+  - Engine: kagent-engine (AI agent runtime)
+  - UI: kagent-ui (web interface)
+ENABLED TOOLS:
+  - Tool Server: Kagent's Built-in tools
+
+USEFUL COMMANDS:
+  # View all kagent resources
+  kubectl -n kagent get agents,agenttemplates,harnesses,modelconfigs,remotemcpservers
+
+  # Get agent templates and harnesses
+  kubectl -n kagent get agents,agenttemplates,harnesses
+
+  # View logs
+  kubectl -n kagent logs -l app.kubernetes.io/name=kagent -f
+
+TROUBLESHOOTING:
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+[exit=0  2.5s]
+$ kubectl -n kagent rollout status deploy/kagent-controller --timeout=300s
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-controller" successfully rolled out
+[exit=0  30.5s]
+(theo README: chay lai port-forward o Terminal 1)
+
+########## [khoi 11, dong 183] I — Tắt `ask_user` toàn cục
+$ for i in $(seq 60); do [ "$(kubectl -n kagent get agents.api.kagent.dev lab24-hoi -o jsonpath='{.status.latestSuccessfulRevision}')" != "$R" ] && break; sleep 5; done; echo "revision: $R -> $(kubectl -n kagent get agents.api.kagent.dev lab24-hoi -o jsonpath='{.status.latestSuccessfulRevision}')"
+revision: 42278a26a363b58cbd36e0de37f4e302d77d21ac4d96f10e9398649e20acc7da -> 7ce834bd496e05ebf49d4c71787cf550313c277c352638af9ad3345b07d8bfa8
+[exit=0  20.4s]
+$ ask lab24-hoi "List the exact names of every tool you can call, one per line, nothing else."
+ask_user
+bash
+edit_file
+grep_file
+list_files
+read_file
+write_file
+[exit=0  2.8s]
+$ gui lab24-hoi "Scale the web deployment to 3 replicas." hitl; del $(ctx)
+{"task":"01a229f2-b1cd-7869-91ec-86b6e32417d3","ctx":"01a229f2-b0ca-7011-9cd2-90a69a76a572","state":"TASK_STATE_COMPLETED","text":"","hitl":null}
+[exit=0  12.3s]
+$ gui lab24-ops "Delete the configmap cau-hinh-cu-3 in namespace lab24." hitl
+{"task":"01a229f2-e1a5-7da1-a506-cba943ad25ae","ctx":"01a229f2-e05b-727a-adaa-702e9884d683","state":"TASK_STATE_INPUT_REQUIRED","text":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","hitl":{"hint":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","tools":[{"args":{"namespace":"lab24","resource_name":"cau-hinh-cu-3","resource_type":"configmap"},"call_id":"call_717255852208297663","id":"adk-56becc50-0e0a-4010-b20b-90352197b4e7","name":"k8s_delete_resource"}],"type":"tool_approval_request"}}
+[exit=0  2.3s]
+$ duyet lab24-ops false "Chi thu, khong xoa."; del $(ctx)
+{"task":"01a229f2-e1a5-7da1-a506-cba943ad25ae","ctx":"01a229f2-e05b-727a-adaa-702e9884d683","state":"TASK_STATE_COMPLETED","text":"","hitl":null}
+[exit=0  6.4s]
+
+########## [khoi 12, dong 194] Trả cấu hình về mặc định
+$ source .env && ./scripts/kagent-setup.sh
+
+==> Tao namespace kagent va podcertificate-controller-system
+
+==> Kiem tra user.max_user_namespaces tren cac node (gVisor can > 0)
+  talos-6db-877: user.max_user_namespaces=11255
+  talos-aoa-pf2: user.max_user_namespaces=11255
+
+==> Tao mat khau Postgres (giu nguyen neu da co)
+
+==> Trien khai Postgres (pgvector/pgvector:pg16, PVC 2Gi)
+service/kagent-postgres unchanged
+statefulset.apps/kagent-postgres configured
+
+==> Cho Postgres san sang (toi da 300s)
+partitioned roll out complete: 1 new pods have been updated...
+
+==> Cai CRD: kagent-crds va substrate-crds (phien ban 1.0.1 / 1.0.0)
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent-crds:1.0.1
+Digest: sha256:6fda1c3d10ebc67b7e38dc8361700aebbe5ee73fcc205c5fd2cc2de9e1b85eeb
+Release "kagent-crds" has been upgraded. Happy Helming!
+NAME: kagent-crds
+LAST DEPLOYED: Mon Nov 30 07:55:30 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 9
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-crds:1.0.0
+Digest: sha256:2d1b331c4774dcb88d2d5ebcb017b294a43b4bfb5abeca719534bbc73c14c8d4
+Release "substrate-crds" has been upgraded. Happy Helming!
+NAME: substrate-crds
+LAST DEPLOYED: Mon Nov 30 07:55:32 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 9
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+
+==> Chuan bi kubectl-ate v1.0.0 (kiem tra sha256)
+  dung lai $HOME/bin/kubectl-ate (khop sha256 cua v1.0.0)
+
+==> Tao cac signer pool (bo qua pool da ton tai)
+
+==> Cau hinh xac thuc cho Agent Substrate API
+  issuer: https://192.168.1.201:6443
+  loai issuer: in-cluster (doi bang ISSUER_TYPE=in-cluster|external neu sai)
+
+==> Cai PodCertificate controller (substrate-podcert)
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-podcert:1.0.0
+Digest: sha256:b21ec973ad28c9a417ce7167269bdf403a338ce96ff72cd422b5da987f9247cd
+I1130 07:55:35.915023  561467 warnings.go:107] "Warning: would violate PodSecurity \"restricted:latest\": seccompProfile (pod or container \"controller\" must set securityContext.seccompProfile.type to \"RuntimeDefault\" or \"Localhost\")"
+Release "substrate-podcert" has been upgraded. Happy Helming!
+NAME: substrate-podcert
+LAST DEPLOYED: Mon Nov 30 07:55:35 2026
+NAMESPACE: podcertificate-controller-system
+STATUS: deployed
+REVISION: 9
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+
+==> Chay setup.sql chinh thuc cua kagent (schema kagent)
+psql:<stdin>:118: NOTICE:  role "kagent_owner_user" has already been granted membership in role "kagent_owner" by role "kagent"
+psql:<stdin>:118: NOTICE:  role "kagent_readwrite_user" has already been granted membership in role "kagent_readwrite" by role "kagent"
+DO
+
+==> Chay setup.sql chinh thuc cua Agent Substrate (schema substrate)
+psql:<stdin>:89: NOTICE:  role "substrate_owner_user" has already been granted membership in role "substrate_owner" by role "kagent"
+psql:<stdin>:89: NOTICE:  role "substrate_readwrite_user" has already been granted membership in role "substrate_readwrite" by role "kagent"
+DO
+
+==> Tao extension pgvector cho memory dai han (schema extensions)
+psql:<stdin>:1: NOTICE:  schema "extensions" already exists, skipping
+psql:<stdin>:2: NOTICE:  extension "vector" already exists, skipping
+
+==> Tao Secret ket noi database (kagent va substrate)
+
+==> Noi long PodSecurity cho namespace ate-system (enforce=privileged) de atelet dung duoc hostPath
+
+==> Tao thong tin dang nhap object store (rustfs local, khong phai AWS)
+
+==> Cai atelet (release phai ten dung 'substrate-atelet')
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-atelet:1.0.0
+Digest: sha256:d1f92b24afe45c34b87f56446fb450f46c3e13869951df475867c7096ddf403f
+Release "substrate-atelet" has been upgraded. Happy Helming!
+NAME: substrate-atelet
+LAST DEPLOYED: Mon Nov 30 07:55:39 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 9
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+daemon set "atelet" successfully rolled out
+
+==> Cai Substrate control plane + data plane (release phai ten dung 'substrate')
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate:1.0.0
+Digest: sha256:2098ad8f79e8d00ffe5647286745ed1bf65531ce0b930175d83c8645345ac546
+Release "substrate" has been upgraded. Happy Helming!
+NAME: substrate
+LAST DEPLOYED: Mon Nov 30 07:55:42 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 9
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+substrate v1.0.0 installed with mTLS and PostgreSQL
+
+REQUIRED Kubernetes feature gates:
+  - ClusterTrustBundle
+  - ClusterTrustBundleProjection
+  - PodCertificateRequest
+The certificates.k8s.io/v1beta1 API must also be enabled.
+NAME                                       READY   STATUS      RESTARTS   AGE
+ate-api-server-c7b54958-7f6qx              2/2     Running     0          6h1m
+ate-api-server-c7b54958-v5qtg              2/2     Running     0          6h1m
+ate-controller-84d4d99bbb-9jx5d            1/1     Running     0          6h1m
+ate-idp-server-85cfb75cfb-fmzcm            1/1     Running     0          6h1m
+ate-idp-server-85cfb75cfb-x7mpl            1/1     Running     0          6h1m
+atelet-plccg                               2/2     Running     0          6h1m
+atelet-wkpjh                               2/2     Running     0          6h1m
+atenet-egress-787d98dc77-8lh2m             1/1     Running     0          6h1m
+atenet-router-556c5ff957-m2rfb             1/1     Running     0          6h1m
+k8s-credential-provider-6946fd687c-ss64w   1/1     Running     0          6h1m
+rustfs-545745bdf6-qzm2s                    1/1     Running     0          6h1m
+rustfs-bucket-init-4xmwg                   0/1     Completed   0          6h1m
+
+==> Tao Secret API key cho provider gemini
+
+==> Xac dinh guest image cho Sandbox
+  guestImage: ghcr.io/kagent-dev/kagent/sandbox-guest@sha256:16e84a2285119ce02cc6ba45ea7f68181eb1527335de85477614fb9a6b5ecf03
+
+==> Cai kagent 1.0.1 (values: scripts/values/kagent.yaml)
+  provider: gemini | harnesses: bat | memory (vectorEnabled): true | grpcReflection: bat
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+Release "kagent" has been upgraded. Happy Helming!
+NAME: kagent
+LAST DEPLOYED: Mon Nov 30 07:55:46 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 24
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+################################################################################
+#                            KAGENT DEPLOYED                                  #
+################################################################################
+
+Kagent has been successfully deployed to namespace: kagent
+
+ACCESSING THE UI:
+  1. Forward the UI service port:
+     kubectl -n kagent port-forward service/kagent-ui 8080:8080
+
+  2. Open your browser and visit:
+     http://localhost:8080
+
+ACCESSING THE CONTROLLER:
+  kubectl -n kagent port-forward service/kagent-controller 8083:8083
+
+  API and gateway URL: http://localhost:8083
+
+The controller port serves native gRPC, gRPC-Web, A2A, MCP, and health.
+
+DEPLOYED COMPONENTS:
+  - Controller: kagent-controller (manages Kubernetes resources)
+  - Engine: kagent-engine (AI agent runtime)
+  - UI: kagent-ui (web interface)
+ENABLED TOOLS:
+  - Tool Server: Kagent's Built-in tools
+
+USEFUL COMMANDS:
+  # View all kagent resources
+  kubectl -n kagent get agents,agenttemplates,harnesses,modelconfigs,remotemcpservers
+
+  # Get agent templates and harnesses
+  kubectl -n kagent get agents,agenttemplates,harnesses
+
+  # View logs
+  kubectl -n kagent logs -l app.kubernetes.io/name=kagent -f
+
+TROUBLESHOOTING:
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+
+==> Cho controller san sang (toi da 300s)
+Waiting for deployment "kagent-controller" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "kagent-controller" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-controller" successfully rolled out
+
+==> kagent CLI v1.0.1 da co trong $HOME/bin - khong tai lai
+
+==> Cai kubectl-ate v1.0.0 (da kiem tra sha256) vao $HOME/bin
+  kubectl-ate installed into /home/nam/bin/kubectl-ate (dung: kubectl ate ...)
+
+==> Kiem tra (tai lieu muc 4)
+NAME                                 READY   STATUS      RESTARTS   AGE
+kagent-controller-54bc5b9b77-trbbr   1/1     Running     0          16s
+kagent-controller-6b84587d48-kxl5l   0/1     Completed   0          2m1s
+kagent-default-679c58c6cb-l8gvg      1/1     Running     0          6h1m
+kagent-postgres-0                    1/1     Running     0          6h2m
+kagent-tools-5b7c6fbcc5-fd6vr        1/1     Running     0          5h3m
+kagent-ui-5999c9c797-v86kw           1/1     Running     0          6h1m
+NAME                                       READY   STATUS      RESTARTS   AGE
+ate-api-server-c7b54958-7f6qx              2/2     Running     0          6h1m
+ate-api-server-c7b54958-v5qtg              2/2     Running     0          6h1m
+ate-controller-84d4d99bbb-9jx5d            1/1     Running     0          6h1m
+ate-idp-server-85cfb75cfb-fmzcm            1/1     Running     0          6h1m
+ate-idp-server-85cfb75cfb-x7mpl            1/1     Running     0          6h1m
+atelet-plccg                               2/2     Running     0          6h1m
+atelet-wkpjh                               2/2     Running     0          6h1m
+atenet-egress-787d98dc77-8lh2m             1/1     Running     0          6h1m
+atenet-router-556c5ff957-m2rfb             1/1     Running     0          6h1m
+k8s-credential-provider-6946fd687c-ss64w   1/1     Running     0          6h1m
+rustfs-545745bdf6-qzm2s                    1/1     Running     0          6h1m
+rustfs-bucket-init-4xmwg                   0/1     Completed   0          6h1m
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   1         1          1       gvisor-default   True       6h1m
+NAME                                    AGE
+harness.api.kagent.dev/claude-default   6h1m
+harness.api.kagent.dev/codex-default    6h1m
+harness.api.kagent.dev/kagent-default   6h1m
+
+NAME                                              PROVIDER   MODEL
+modelconfig.api.kagent.dev/default-model-config   Gemini     gemini-3.1-flash-lite
+
+Ky vong: moi pod Running (rustfs-bucket-init la Completed); WorkerPool kagent-default co 1 replica ready;
+co Harness kagent-default / codex-default / claude-default; ModelConfig default-model-config dung gemini.
+Luu y: Gemini chi chay tren harness kagent (va byo) - Agent dung codex-default/claude-default
+voi ModelConfig Gemini se bao Compatible=False.
+
+Mo giao dien:
+  kubectl -n kagent port-forward svc/kagent-ui 8082:8080   ->  http://localhost:8082
+
+Kiem tra: ./scripts/kagent-verify.sh
+Xoa het:  ./scripts/kagent-cleanup.sh
+[exit=0  42.1s]
+(theo README: chay lai port-forward o Terminal 1)
+
+########## [khoi 13, dong 249] Dọn dẹp
+$ kagent agent session list          # còn Session nào thì: del <ID>
++--------------------------------------+------------------+-------+----------------------+
+| ID                                   | AGENT            | STATE | CREATED              |
++--------------------------------------+------------------+-------+----------------------+
+| 01a228f3-9d80-7658-af8a-23f9ccd13535 | kagent/lab24-ops | READY | 2026-11-29T20:16:23Z |
++--------------------------------------+------------------+-------+----------------------+
+[exit=0  0.1s]
+$ kubectl delete -f $M/02-agents.yaml -f $M/01-doi-tuong.yaml --ignore-not-found
+agent.api.kagent.dev "lab24-ops" deleted from kagent namespace
+agent.api.kagent.dev "lab24-hoi" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab24-don-dep" deleted from kagent namespace
+agent.api.kagent.dev "lab24-cha" deleted from kagent namespace
+namespace "lab24" deleted
+configmap "cau-hinh-cu-2" deleted from lab24 namespace
+configmap "cau-hinh-cu-3" deleted from lab24 namespace
+[exit=0  5.5s]
+$ rm -rf $B
+[exit=0  0.0s]
+$ # Nếu chưa trả cấu hình về: source .env && ./scripts/kagent-setup.sh
+$ # Đóng port-forward ở terminal 1 (và terminal 3 nếu mở UI)
+=== lab-check xong: 2026-11-30 07:56:13

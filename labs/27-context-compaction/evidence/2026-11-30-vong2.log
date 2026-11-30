@@ -1,0 +1,188 @@
+# Lab 27 — vong2 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 08:14:56 · labs/27-context-compaction/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 42] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 46] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ M=labs/27-context-compaction/manifests
+[exit=0  0.0s]
+$ B=.runs/lab27; mkdir -p $B
+[exit=0  0.0s]
+$ USAGE=https://kagent.dev/extensions/usage/v1
+[exit=0  0.0s]
+$ FILL=$(for i in $(seq 1 40); do printf 'Line %d: the quick brown fox jumps over the lazy dog near the old river bank. ' $i; done)
+[exit=0  0.0s]
+$ cond() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='{range .status.conditions[*]}{.type}={.status} [{.reason}] {.message}{"\n"}{end}'; }
+[exit=0  0.0s]
+$ rev() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='desired={.status.desiredRevision} latest={.status.latestSuccessfulRevision}{"\n"}'; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ moi() { kagent agent session create --agent "$1" -o json | jq -r '.session.id'; }
+[exit=0  0.0s]
+$ # noi $S "cau hoi": hỏi tiếp trong Session có sẵn; gặp 429/503 thì chờ 60 s rồi hỏi lại (tối đa 4 lần)
+$ noi() { local out i; for i in 1 2 3 4; do out=$(kagent agent invoke --session "$1" --task "$2" 2>&1); printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ # chay <agent> <so luot>: một Session, lượt 1 giao một mã cần nhớ, các lượt sau kèm ~750 token đệm;
+$ # in inputTokens mỗi lượt (tổng và theo model), cuối cùng hỏi lại mã. SID lưu ở $B/<agent>.sid
+$ chay() { local sid i m k out
+$   sid=$(moi "$1"); echo "$sid" >| $B/$1.sid; printf 'luot\tinputTokens\ttheo model\ttrang thai\n'
+$   for i in $(seq 1 "$2"); do
+$     if [ "$i" = 1 ]; then m="Remember this code: BLUE-HERON-42. Reply with just: OK 1"; else m="Turn $i. Filler text, do not summarize it: $FILL Reply with just: OK $i"; fi
+$     for k in 1 2 3 4; do      # lượt lỗi vì 429/503 (quota free tier, Google quá tải): chờ 60 s rồi gửi lại
+$       out=$(kagent agent invoke --session "$sid" --task "$m" -o json 2>&1)
+$       printf '%s' "$out" | grep -q -E 'Error (429|503)' || break; echo "(luot $i: Gemini 429/503 - cho 60 s roi gui lai)" >&2; sleep 60
+$     done
+$     printf '%s' "$out" | jq -r --arg u "$USAGE" --arg i "$i" '"\($i)\t\(.task.metadata[$u].inputTokens // "-")\t\(.task.metadata[$u].models // [] | map(.model + "=" + (.inputTokens | tostring)) | join(","))\t\(.task.status.state)"' 2>/dev/null || printf '%s\t-\t\t%s\n' "$i" "$(printf '%s' "$out" | head -1 | cut -c1-80)"
+$   done
+$   noi "$sid" "What code did I ask you to remember at the start? Answer with just the code."; }
+[exit=0  0.0s]
+
+########## [khoi 3, dong 78] A — Luật admission
+$ kubectl apply --dry-run=server -f $M/03-api-tu-choi.yaml
+Error from server (Invalid): error when creating "labs/27-context-compaction/manifests/03-api-tu-choi.yaml": Harness.api.kagent.dev "lab27-rong" is invalid: spec.kagent.compaction: Invalid value: at least one of the fields in [compactionInterval tokenThreshold] must be set
+Error from server (Invalid): error when creating "labs/27-context-compaction/manifests/03-api-tu-choi.yaml": Harness.api.kagent.dev "lab27-thieu-retention" is invalid: spec.kagent.compaction: Invalid value: tokenThreshold and eventRetentionSize must be specified together
+Error from server (Invalid): error when creating "labs/27-context-compaction/manifests/03-api-tu-choi.yaml": Harness.api.kagent.dev "lab27-overlap" is invalid: spec.kagent.compaction: Invalid value: overlapSize requires compactionInterval
+Error from server (Invalid): error when creating "labs/27-context-compaction/manifests/03-api-tu-choi.yaml": Harness.api.kagent.dev "lab27-template" is invalid: spec.kagent.compaction.summarizer: Invalid value: promptTemplate must contain {conversation_history}
+[exit=1  0.1s]
+
+########## [khoi 4, dong 87] B — Hai Harness có compaction, ba Agent cùng một template
+$ kubectl apply -f $M/01-harness.yaml -f $M/02-agents.yaml
+modelconfig.api.kagent.dev/lab27-tom-tat created
+harness.api.kagent.dev/lab27-cua-so created
+harness.api.kagent.dev/lab27-duoi created
+agenttemplate.api.kagent.dev/lab27-tro-ly created
+agent.api.kagent.dev/lab27-goc created
+agent.api.kagent.dev/lab27-cua-so created
+agent.api.kagent.dev/lab27-duoi created
+[exit=0  0.2s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab27-goc agents.api.kagent.dev/lab27-cua-so agents.api.kagent.dev/lab27-duoi --timeout=300s
+agent.api.kagent.dev/lab27-goc condition met
+agent.api.kagent.dev/lab27-cua-so condition met
+agent.api.kagent.dev/lab27-duoi condition met
+[exit=0  9.7s]
+$ for a in lab27-goc lab27-cua-so lab27-duoi; do echo "$a: $(rev $a)"; done
+lab27-goc: desired=6914e70a12251041d95602d07bd812edba2cf3886ac8776088c956912f4d0987 latest=6914e70a12251041d95602d07bd812edba2cf3886ac8776088c956912f4d0987
+lab27-cua-so: desired=c2dca772aee41778ceb0967e0d2e9f85d62ec08cc527822bdfbe1b02b12217a7 latest=c2dca772aee41778ceb0967e0d2e9f85d62ec08cc527822bdfbe1b02b12217a7
+lab27-duoi: desired=0c2f648badb5b8fdb187dbfabf023d8ade22b1ef1b9a441063f5fbc917131cc6 latest=0c2f648badb5b8fdb187dbfabf023d8ade22b1ef1b9a441063f5fbc917131cc6
+[exit=0  0.2s]
+
+########## [khoi 5, dong 96] C — Hội thoại dài: đo token mỗi lượt
+$ chay lab27-goc 10    | tee $B/goc.tsv
+luot	inputTokens	theo model	trang thai
+1	1245		TASK_STATE_COMPLETED
+2	2061		TASK_STATE_COMPLETED
+3	2877		TASK_STATE_COMPLETED
+4	3693		TASK_STATE_COMPLETED
+5	4509		TASK_STATE_COMPLETED
+6	5325		TASK_STATE_COMPLETED
+7	6141		TASK_STATE_COMPLETED
+8	6957		TASK_STATE_COMPLETED
+9	7773		TASK_STATE_COMPLETED
+10	8591		TASK_STATE_COMPLETED
+BLUE-HERON-42
+[exit=0  20.1s]
+$ chay lab27-cua-so 10 | tee $B/cua-so.tsv
+luot	inputTokens	theo model	trang thai
+1	1246		TASK_STATE_COMPLETED
+2	2062		TASK_STATE_COMPLETED
+3	4065		TASK_STATE_COMPLETED
+(luot 4: Gemini 429/503 - cho 60 s roi gui lai)
+4	2910		TASK_STATE_COMPLETED
+5	5939		TASK_STATE_COMPLETED
+6	2155		TASK_STATE_COMPLETED
+7	2971		TASK_STATE_COMPLETED
+8	6012		TASK_STATE_COMPLETED
+9	2226		TASK_STATE_COMPLETED
+10	3044		TASK_STATE_COMPLETED
+BLUE-HERON-42
+[exit=0  85.5s]
+$ chay lab27-duoi 10   | tee $B/duoi.tsv
+luot	inputTokens	theo model	trang thai
+1	1245		TASK_STATE_COMPLETED
+2	2061		TASK_STATE_COMPLETED
+3	2877		TASK_STATE_COMPLETED
+4	3786		TASK_STATE_COMPLETED
+5	3775		TASK_STATE_COMPLETED
+6	3775		TASK_STATE_COMPLETED
+7	3780		TASK_STATE_COMPLETED
+8	3781		TASK_STATE_COMPLETED
+9	3781		TASK_STATE_COMPLETED
+10	3783		TASK_STATE_COMPLETED
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: gemini-3.1-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 23.299089354s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.1-flash-lite] quotaId:GenerateRequestsPerMinutePerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:15]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:23s]]
+Error: session task 01a22a08-4777-7afe-81d7-cc6920851a09 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+BLUE-HERON-42
+[exit=0  164.1s]
+$ paste <(cut -f1,2 $B/goc.tsv) <(cut -f2 $B/cua-so.tsv) <(cut -f2 $B/duoi.tsv) | head -11 | column -t
+luot  inputTokens  inputTokens  inputTokens
+1     1245         1246         1245
+2     2061         2062         2061
+3     2877         4065         2877
+4     3693         2910         3786
+5     4509         5939         3775
+6     5325         2155         3775
+7     6141         2971         3780
+8     6957         6012         3781
+9     7773         2226         3781
+10    8591         3044         3783
+[exit=0  0.0s]
+
+########## [khoi 6, dong 113] C — Hội thoại dài: đo token mỗi lượt
+$ for a in lab27-goc lab27-cua-so lab27-duoi; do del $(cat $B/$a.sid); done
+[exit=0  0.4s]
+
+########## [khoi 7, dong 118] D — Summarizer trỏ tới ModelConfig không tồn tại
+$ kubectl apply -f $M/04-thieu-summarizer.yaml
+harness.api.kagent.dev/lab27-thieu-mc created
+agent.api.kagent.dev/lab27-thieu-mc created
+[exit=0  0.1s]
+$ sleep 15; cond lab27-thieu-mc
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=False [ReferenceResolutionFailed] resolve summarizer ModelConfig "lab27-khong-co": resolve ModelConfig "kagent/lab27-khong-co": not found
+Compatible=False [Blocked] blocked by ResolvedRefs
+Ready=False [Blocked] blocked by ResolvedRefs
+[exit=0  15.1s]
+
+########## [khoi 8, dong 126] E — Đổi summarizer sang chính model của agent: revision có đổi không
+$ R=$(kubectl -n kagent get agents.api.kagent.dev lab27-duoi -o jsonpath='{.status.latestSuccessfulRevision}'); echo "cu: $R"
+cu: 0c2f648badb5b8fdb187dbfabf023d8ade22b1ef1b9a441063f5fbc917131cc6
+[exit=0  0.1s]
+$ kubectl -n kagent patch harnesses.api.kagent.dev lab27-duoi --type merge -p '{"spec": {"kagent": {"compaction": {"summarizer": {"modelConfigRef": {"name": "default-model-config"}}}}}}'
+harness.api.kagent.dev/lab27-duoi patched
+[exit=0  0.1s]
+$ sleep 15; rev lab27-duoi; rev lab27-goc
+desired=0c2f648badb5b8fdb187dbfabf023d8ade22b1ef1b9a441063f5fbc917131cc6 latest=0c2f648badb5b8fdb187dbfabf023d8ade22b1ef1b9a441063f5fbc917131cc6
+desired=6914e70a12251041d95602d07bd812edba2cf3886ac8776088c956912f4d0987 latest=6914e70a12251041d95602d07bd812edba2cf3886ac8776088c956912f4d0987
+[exit=0  15.1s]
+
+########## [khoi 9, dong 182] Dọn dẹp
+$ kagent agent session list          # còn Session nào thì: del <ID>
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ kubectl delete -f $M/04-thieu-summarizer.yaml -f $M/02-agents.yaml -f $M/01-harness.yaml --ignore-not-found
+harness.api.kagent.dev "lab27-thieu-mc" deleted from kagent namespace
+agent.api.kagent.dev "lab27-thieu-mc" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab27-tro-ly" deleted from kagent namespace
+agent.api.kagent.dev "lab27-goc" deleted from kagent namespace
+agent.api.kagent.dev "lab27-cua-so" deleted from kagent namespace
+agent.api.kagent.dev "lab27-duoi" deleted from kagent namespace
+modelconfig.api.kagent.dev "lab27-tom-tat" deleted from kagent namespace
+harness.api.kagent.dev "lab27-cua-so" deleted from kagent namespace
+harness.api.kagent.dev "lab27-duoi" deleted from kagent namespace
+[exit=0  0.1s]
+$ rm -rf $B
+[exit=0  0.0s]
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-11-30 08:20:10

@@ -1,0 +1,4 @@
+# Cấu hình CLI cho `kagent install`: CLI không nhận cờ Helm, values đi qua file này (đường dẫn tương đối theo file này).
+install:
+  kagent:
+    valuesFiles: [kagent-values.yaml]

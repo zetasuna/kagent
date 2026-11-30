@@ -1,0 +1,45 @@
+Se xoa:
+  - Helm release: kagent, kagent-crds (namespace kagent)
+  - Postgres test: statefulset/service/pvc/secret trong namespace kagent
+  - Namespace: kagent (xoa het du lieu ben trong)
+  - CRD kagent:
+      (khong co)
+  - ClusterRole/Binding kagent:
+      (khong co)
+  - Helm release: substrate, substrate-atelet, substrate-crds (namespace ate-system), substrate-podcert (namespace podcertificate-controller-system)
+  - Namespace: ate-system (gom rustfs, PVC rustfs-data va snapshot)
+  - CRD Substrate:
+      (khong co)
+  - ClusterRole/Binding Substrate:
+      (khong co)
+  - ClusterTrustBundle cua signer *.ate.dev:
+      (khong co)
+
+[1;34m==> Go Helm release kagent[0m
+  (khong co release kagent)
+  (khong co release kagent-crds)
+
+[1;34m==> Xoa Postgres test va Secret[0m
+No resources found
+
+[1;34m==> Xoa namespace kagent[0m
+namespace "kagent" deleted
+
+[1;34m==> Go Helm release Substrate[0m
+  (khong co release substrate)
+  (khong co release substrate-atelet)
+  (khong co release substrate-podcert)
+  (khong co release substrate-crds)
+
+[1;34m==> Xoa namespace ate-system[0m
+
+[1;34m==> Kiem tra con sot[0m
+  helm: sach
+  namespace: sach
+  crd: sach
+  pv: sach
+  clustertrustbundle (*.ate.dev): sach
+  Luu y: cache cua atelet van o /var/lib/ate tren node (hostPath); xoa han: PURGE_NODE_DATA=true ./scripts/kagent-cleanup.sh -y
+
+Xong.
+EXIT=0  7 s

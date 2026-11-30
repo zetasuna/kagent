@@ -1,0 +1,158 @@
+# Lab 31 — vong1 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 08:47:21 · labs/31-harness-claude-codex/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 39] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 43] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ M=labs/31-harness-claude-codex/manifests
+[exit=0  0.0s]
+$ cond() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='{range .status.conditions[*]}{.type}={.status} [{.reason}] {.message}{"\n"}{end}'; }
+[exit=0  0.0s]
+$ warn() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='{.status.warnings}{"\n"}'; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ # Hỏi agent trong Session mới rồi xoá Session. Gặp 429 (key free tier: 15 request/phút, agent dùng tool gọi model nhiều lần
+$ # mỗi lượt) hoặc 503 (Google quá tải) thì chờ 60 s (hết một cửa sổ quota) rồi hỏi lại, tối đa 4 lần
+$ ask() { local sid out i; for i in 1 2 3 4; do sid=$(kagent agent session create --agent "$1" -o json | jq -r '.session.id'); out=$(kagent agent invoke --session "$sid" --task "$2" 2>&1); del "$sid"; printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ egress() { local sid; sid=$(kagent agent session create --agent "$1" -o json | jq -r '.session.id')
+$   kubectl ate get egress-policy "session-$sid" --atespace kagent -o json 2>/dev/null \
+$     | jq -r '.rules[] | (.http // .https) | "\(.hostnames | join(",")) -> \([.effects.replaceHeaders[]? | .header + " <- " + (.credentialUri // "actorJwt")] | join("; "))"'
+$   del "$sid"; }
+[exit=0  0.0s]
+
+########## [khoi 3, dong 62] A — Hai Harness có sẵn
+$ kubectl -n kagent get harnesses.api.kagent.dev -o json | jq -c '.items[] | {name: .metadata.name, harness: (.spec | keys - ["substrate", "workload"])}'
+{"name":"claude-default","harness":["claude"]}
+{"name":"codex-default","harness":["codex"]}
+{"name":"kagent-default","harness":["kagent"]}
+[exit=0  0.1s]
+$ kubectl apply -f $M/01-mau.yaml
+secret/lab31-anthropic-gia created
+modelconfig.api.kagent.dev/lab31-anthropic created
+modelconfig.api.kagent.dev/lab31-anthropic-header created
+modelconfig.api.kagent.dev/lab31-gemini-qua-openai created
+remotemcpserver.api.kagent.dev/lab31-sse created
+agenttemplate.api.kagent.dev/lab31-con-co-tool created
+[exit=0  0.2s]
+$ kubectl apply -f $M/02-agents.yaml
+agent.api.kagent.dev/lab31-codex-gemini created
+agent.api.kagent.dev/lab31-claude-gemini created
+agent.api.kagent.dev/lab31-claude-ok created
+agent.api.kagent.dev/lab31-claude-mot-phan created
+agent.api.kagent.dev/lab31-codex-sse created
+agent.api.kagent.dev/lab31-codex-hai-binding created
+agent.api.kagent.dev/lab31-claude-header created
+agent.api.kagent.dev/lab31-claude-con-co-tool created
+agent.api.kagent.dev/lab31-claude-schema created
+agent.api.kagent.dev/lab31-kagent-doi-chung created
+[exit=0  0.2s]
+$ sleep 30
+[exit=0  30.0s]
+
+########## [khoi 4, dong 71] B — Gemini trên codex/claude
+$ for a in lab31-codex-gemini lab31-claude-gemini; do echo "== $a"; cond $a | grep -E '^(ResolvedRefs|Compatible|Ready)='; done
+== lab31-codex-gemini
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] Codex does not support ModelConfig provider "Gemini"
+Ready=False [Blocked] blocked by Compatible
+== lab31-claude-gemini
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] Claude does not support ModelConfig provider "Gemini"
+Ready=False [Blocked] blocked by Compatible
+[exit=0  0.1s]
+
+########## [khoi 5, dong 77] C — claude + Anthropic (key giả)
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab31-claude-ok --timeout=300s
+agent.api.kagent.dev/lab31-claude-ok condition met
+[exit=0  0.2s]
+$ cond lab31-claude-ok
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=True [Ready] ActorTemplate golden snapshot is ready
+[exit=0  0.1s]
+$ egress lab31-claude-ok
+kagent-controller.kagent.svc.cluster.local -> authorization <- actorJwt
+api.anthropic.com -> x-api-key <- ate-secret://k8s.io/default/kagent/lab31-anthropic-gia/ANTHROPIC_API_KEY
+[exit=0  0.3s]
+$ ask lab31-claude-ok "Reply with exactly: pong"
+Harness runtime execution failed
+Invalid API key · Fix external API key
+Error: session task 01a22a23-2441-733e-819b-bf985e0267d4 ended in TASK_STATE_FAILED
+[exit=0  5.8s]
+
+########## [khoi 6, dong 88] D — Ràng buộc của codex/claude và đối chứng kagent
+$ for a in lab31-claude-mot-phan lab31-codex-sse lab31-codex-hai-binding lab31-claude-header lab31-claude-con-co-tool lab31-claude-schema lab31-kagent-doi-chung; do
+$   echo "== $a"; cond $a | grep -E '^(ResolvedRefs|Compatible|Ready)='; echo "warnings: $(warn $a)"; done
+== lab31-claude-mot-phan
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=True [Ready] ActorTemplate golden snapshot is ready
+warnings: ["Claude RemoteMCPServer \"kagent-tool-server\" does not support partial tool selection: selected [k8s_get_resources], discovered [argo_check_plugin_logs argo_pause_rollout argo_promote_rollout argo_rollouts_list argo_set_rollout_image argo_verify_argo_rollouts_controller_install argo_verify_gateway_plugin argo_verify_kubectl_plugin_install cilium_connect_to_remote_cluster cilium_delete_key_from_kv_store cilium_delete_pcap_recorder cilium_delete_policy_rules cilium_delete_service cilium_delete_xdp_cidr_filters cilium_disconnect_endpoint cilium_disconnect_remote_cluster cilium_display_encryption_state cilium_display_policy_node_information cilium_display_selectors cilium_flush_ipsec_state cilium_fqdn_cache cilium_get_bpf_map cilium_get_daemon_status cilium_get_endpoint_details cilium_get_endpoint_health cilium_get_endpoint_logs cilium_get_endpoints_list cilium_get_identity_details cilium_get_kv_store_key cilium_get_pcap_recorder cilium_get_service_information cilium_install_cilium cilium_list_bgp_peers cilium_list_bgp_routes cilium_list_bpf_map_events cilium_list_bpf_maps cilium_list_cluster_nodes cilium_list_envoy_config cilium_list_identities cilium_list_ip_addresses cilium_list_local_redirect_policies cilium_list_metrics cilium_list_node_ids cilium_list_pcap_recorders cilium_list_services cilium_list_xdp_cidr_filters cilium_manage_endpoint_config cilium_manage_endpoint_labels cilium_request_debugging_information cilium_set_kv_store_key cilium_show_cluster_mesh_status cilium_show_configuration_options cilium_show_dns_names cilium_show_features_status cilium_show_ip_cache_information cilium_show_load_information cilium_status_and_version cilium_toggle_cluster_mesh cilium_toggle_configuration_option cilium_toggle_hubble cilium_uninstall_cilium cilium_update_pcap_recorder cilium_update_service cilium_update_xdp_cidr_filters cilium_upgrade_cilium cilium_validate_cilium_network_policies datetime_get_current_time helm_get_release helm_list_releases helm_repo_add helm_repo_update helm_uninstall helm_upgrade istio_analyze_cluster_configuration istio_apply_waypoint istio_delete_waypoint istio_generate_manifest istio_generate_waypoint istio_install_istio istio_list_waypoints istio_proxy_config istio_proxy_status istio_remote_clusters istio_version istio_waypoint_status istio_ztunnel_config k8s_annotate_resource k8s_apply_manifest k8s_check_service_connectivity k8s_create_resource k8s_create_resource_from_url k8s_delete_resource k8s_describe_resource k8s_execute_command k8s_generate_resource k8s_get_available_api_resources k8s_get_cluster_configuration k8s_get_events k8s_get_pod_logs k8s_get_resource_yaml k8s_get_resources k8s_label_resource k8s_patch_resource k8s_patch_status k8s_remove_annotation k8s_remove_label k8s_rollout k8s_scale k8s_wait kubescape_check_health kubescape_get_application_profile kubescape_get_configuration_scan kubescape_get_network_neighborhood kubescape_get_vulnerability_details kubescape_list_application_profiles kubescape_list_configuration_scans kubescape_list_network_neighborhoods kubescape_list_vulnerabilities kubescape_list_vulnerability_manifests mcp_inspect prometheus_label_names_tool prometheus_promql_tool prometheus_query_range_tool prometheus_query_tool prometheus_targets_tool shell]; exposing the whole server"]
+== lab31-codex-sse
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] Codex RemoteMCPServer "lab31-sse" requires Streamable HTTP
+Ready=False [Blocked] blocked by Compatible
+warnings: 
+== lab31-codex-hai-binding
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] Codex MCP servers "kagent-tool-server" and "kagent-tool-server" map to the same native name "kagent-tool-server"
+Ready=False [Blocked] blocked by Compatible
+warnings: 
+== lab31-claude-header
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] Claude does not support ModelConfig defaultHeaders, TLS, or tokenPassthrough yet
+Ready=False [Blocked] blocked by Compatible
+warnings: 
+== lab31-claude-con-co-tool
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] Claude local agent "looker" cannot contain MCP or nested agent tools yet
+Ready=False [Blocked] blocked by Compatible
+warnings: 
+== lab31-claude-schema
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [UnsupportedConfiguration] Harness runtime "claude" does not support structured output
+Ready=False [Blocked] blocked by Compatible
+warnings: 
+== lab31-kagent-doi-chung
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=True [Ready] ActorTemplate golden snapshot is ready
+warnings: 
+[exit=0  0.8s]
+
+########## [khoi 7, dong 149] Dọn dẹp
+$ kagent agent session list          # còn Session nào thì: del <ID>
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ kubectl delete -f $M/02-agents.yaml -f $M/01-mau.yaml --ignore-not-found
+agent.api.kagent.dev "lab31-codex-gemini" deleted from kagent namespace
+agent.api.kagent.dev "lab31-claude-gemini" deleted from kagent namespace
+agent.api.kagent.dev "lab31-claude-ok" deleted from kagent namespace
+agent.api.kagent.dev "lab31-claude-mot-phan" deleted from kagent namespace
+agent.api.kagent.dev "lab31-codex-sse" deleted from kagent namespace
+agent.api.kagent.dev "lab31-codex-hai-binding" deleted from kagent namespace
+agent.api.kagent.dev "lab31-claude-header" deleted from kagent namespace
+agent.api.kagent.dev "lab31-claude-con-co-tool" deleted from kagent namespace
+agent.api.kagent.dev "lab31-claude-schema" deleted from kagent namespace
+agent.api.kagent.dev "lab31-kagent-doi-chung" deleted from kagent namespace
+secret "lab31-anthropic-gia" deleted from kagent namespace
+modelconfig.api.kagent.dev "lab31-anthropic" deleted from kagent namespace
+modelconfig.api.kagent.dev "lab31-anthropic-header" deleted from kagent namespace
+modelconfig.api.kagent.dev "lab31-gemini-qua-openai" deleted from kagent namespace
+remotemcpserver.api.kagent.dev "lab31-sse" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab31-con-co-tool" deleted from kagent namespace
+[exit=0  1.3s]
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-11-30 08:48:03

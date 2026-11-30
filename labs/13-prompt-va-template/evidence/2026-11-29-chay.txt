@@ -1,0 +1,173 @@
+# Lab 13 — chạy lần đầu (2026-11-29), kagent 1.0.1 / Substrate 1.0.0, lệnh nguyên văn README
+
+## A — Ba cách đặt prompt và template inline
+$ kubectl apply -f $M/01-configmap-prompt.yaml
+configmap/lab13-prompts created
+
+$ kubectl apply -f $M/02-templates-agents.yaml
+agenttemplate.api.kagent.dev/lab13-inline-prompt created
+agenttemplate.api.kagent.dev/lab13-cm-prompt created
+agenttemplate.api.kagent.dev/lab13-tpl-prompt created
+agent.api.kagent.dev/lab13-inline created
+agent.api.kagent.dev/lab13-cm created
+agent.api.kagent.dev/lab13-tpl created
+agent.api.kagent.dev/lab13-inline-agent created
+
+$ t=$(ms); kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab13-inline agents.api.kagent.dev/lab13-cm agents.api.kagent.dev/lab13-tpl agents.api.kagent.dev/lab13-inline-agent --timeout=300s; echo "ca 4 Ready sau $(( $(ms) - t )) ms"
+agent.api.kagent.dev/lab13-inline condition met
+agent.api.kagent.dev/lab13-cm condition met
+agent.api.kagent.dev/lab13-tpl condition met
+agent.api.kagent.dev/lab13-inline-agent condition met
+ca 4 Ready sau 7386 ms
+
+$ ask lab13-inline       "Xin chao, ban la ai?"
+Chào bạn, tôi là một trợ lý ảo AI. Nội bộ hệ thống gọi tôi là "lab13_inline", với mô tả là "Prompt viet thang trong AgentTemplate". Tôi có thể hỗ trợ bạn thực hiện các tác vụ lập trình, phân tích và xử lý dữ liệu.
+
+[INLINE-1]
+
+$ ask lab13-cm           "Xin chao, ban la ai?"
+Chào bạn, tôi là một trợ lý AI thông minh được cấu hình trong môi trường làm việc này (với tên nội bộ là "lab13_cm" và lấy cấu hình từ ConfigMap `lab13-prompts`). Tôi sẵn sàng hỗ trợ bạn thực hiện các công việc kỹ thuật, phân tích dữ liệu, viết code, hoặc giải đáp các thắc mắc của bạn.
+
+Tôi có thể giúp gì cho bạn hôm nay?
+
+[PHIEN-BAN-1]
+
+$ ask lab13-tpl          "What is your name, which Kubernetes namespace do you live in, and what is your job? Answer from your instructions."
+My name is lab13-tpl-prompt, I live in the Kubernetes namespace kagent, and my job is Tro ly thu nghiem Go template cua lab 13.
+
+$ ask lab13-inline-agent "Xin chao, ban la ai?"
+Chào bạn! Tôi là một trợ lý ảo thông minh được thiết kế để hỗ trợ bạn với các tác vụ lập trình, phân tích dữ liệu, tìm kiếm tệp tin, chỉnh sửa mã nguồn và nhiều công việc khác thông qua các công cụ dòng lệnh và quản lý tệp có sẵn. Tên nội bộ của tôi trong hệ thống là "lab13_inline_agent" với mô tả là "Template nam ngay trong Agent". 
+
+Tôi có thể giúp gì cho bạn hôm nay?
+
+[AGENT-INLINE]
+
+$ kubectl -n kagent get agenttemplates.api.kagent.dev
+NAME                  AGE
+lab13-cm-prompt       22s
+lab13-inline-prompt   22s
+lab13-tpl-prompt      22s
+
+## B — Sửa prompt ở ConfigMap: Session cũ và Session mới
+$ R1=$(rev lab13-cm); echo "R1=$R1"
+R1=fd6460a314ad0c9f7b9cf0e7a4ae51bbc5020beef7b895498f2e3b421db0b657
+
+$ SID1=$(kagent agent session create --agent lab13-cm -o json | jq -r '.session.id')
+
+$ kagent agent invoke --session "$SID1" --task "Say hi"
+Xin chào! Tôi có thể giúp gì cho bạn hôm nay?
+[PHIEN-BAN-1]
+
+$ kubectl -n kagent patch configmap lab13-prompts --type merge -p '{"data":{"tro-ly":"You are a helpful assistant. Always answer in Vietnamese.\nEnd every answer with the exact marker [PHIEN-BAN-2] on its own line."}}'
+configmap/lab13-prompts patched
+
+$ chorev lab13-cm "$R1"
+revision moi san sang sau 13877 ms: 5eec1df59737d352794cce5eaf9f8d4ad9667560513960c01d2abffdc065a422
+
+$ kagent agent invoke --session "$SID1" --task "Say hi again"
+Xin chào! Rất vui được gặp lại bạn. 
+[PHIEN-BAN-1]
+
+$ SID2=$(kagent agent session create --agent lab13-cm -o json | jq -r '.session.id')
+
+$ kagent agent invoke --session "$SID2" --task "Say hi"
+Xin chào! Tôi có thể giúp gì cho bạn hôm nay?
+[PHIEN-BAN-2]
+
+$ R2=$(rev lab13-cm)
+
+$ kubectl apply -f $M/01-configmap-prompt.yaml
+configmap/lab13-prompts configured
+
+$ chorev lab13-cm "$R2"; echo "R1=$R1"
+revision moi san sang sau 62 ms: fd6460a314ad0c9f7b9cf0e7a4ae51bbc5020beef7b895498f2e3b421db0b657
+R1=fd6460a314ad0c9f7b9cf0e7a4ae51bbc5020beef7b895498f2e3b421db0b657
+
+$ del "$SID1"; del "$SID2"
+
+## C — Sửa AgentTemplate trực tiếp
+$ R1=$(rev lab13-inline); echo "R1=$R1"
+R1=a0058091754d24668feba2b6cd911224f7a959acd33f51c538a95b8d93905575
+
+$ SID3=$(kagent agent session create --agent lab13-inline -o json | jq -r '.session.id')
+
+$ kagent agent invoke --session "$SID3" --task "Say hi"
+Xin chào! Tôi là trợ lý ảo của bạn. Bạn có cần tôi giúp gì không?
+
+[INLINE-1]
+
+$ kubectl -n kagent patch agenttemplates.api.kagent.dev lab13-inline-prompt --type merge -p '{"spec":{"systemPrompt":"You are a helpful assistant. Always answer in Vietnamese.\nEnd every answer with the exact marker [INLINE-2] on its own line."}}'
+agenttemplate.api.kagent.dev/lab13-inline-prompt patched
+
+$ kubectl -n kagent get agents.api.kagent.dev lab13-inline -o jsonpath='desired={.status.desiredRevision}{"\n"}latest={.status.latestSuccessfulRevision}{"\n"}'
+desired=3e2a11fd916dafa329995b526b7c68076aa4637fafb556bbe778cdbb6b0935b6
+latest=a0058091754d24668feba2b6cd911224f7a959acd33f51c538a95b8d93905575
+
+$ chorev lab13-inline "$R1"
+revision moi san sang sau 4307 ms: 3e2a11fd916dafa329995b526b7c68076aa4637fafb556bbe778cdbb6b0935b6
+
+$ kagent agent invoke --session "$SID3" --task "Say hi again"
+Chào bạn! Tôi rất vui được gặp lại bạn. Có vấn đề gì bạn muốn trao đổi hôm nay không?
+
+[INLINE-1]
+
+$ ask lab13-inline "Say hi"
+Chào bạn! Tôi có thể giúp gì cho bạn hôm nay?
+[INLINE-2]
+
+$ del "$SID3"
+
+## D — Lỗi prompt hiện ở đâu
+$ kubectl apply -f $M/03-loi-prompt.yaml
+agent.api.kagent.dev/lab13-loi-thieu-key created
+agent.api.kagent.dev/lab13-loi-thieu-cm created
+agent.api.kagent.dev/lab13-loi-include created
+agent.api.kagent.dev/lab13-loi-cu-phap created
+
+$ sleep 20
+
+== lab13-loi-thieu-key
+ResolvedRefs=False [ReferenceResolutionFailed] resolve systemPromptFrom: ConfigMap "lab13-prompts" does not contain key "khong-co-key"
+Compatible=False [Blocked] blocked by ResolvedRefs
+Ready=False [Blocked] blocked by ResolvedRefs
+== lab13-loi-thieu-cm
+ResolvedRefs=False [ReferenceResolutionFailed] resolve systemPromptFrom: ConfigMap "configmap-khong-ton-tai" not found
+Compatible=False [Blocked] blocked by ResolvedRefs
+Ready=False [Blocked] blocked by ResolvedRefs
+== lab13-loi-include
+ResolvedRefs=False [ReferenceResolutionFailed] execute system message template: template: systemMessage:1:3: executing "systemMessage" at <include "lab13-prompts/khong-co">: error calling include: prompt template "lab13-prompts/khong-co" not found, available: [lab13-prompts/dinh-dang lab13-prompts/tro-ly]
+Compatible=False [Blocked] blocked by ResolvedRefs
+Ready=False [Blocked] blocked by ResolvedRefs
+== lab13-loi-cu-phap
+ResolvedRefs=False [ReferenceResolutionFailed] parse system message template: template: systemMessage:1: unclosed action
+Compatible=False [Blocked] blocked by ResolvedRefs
+Ready=False [Blocked] blocked by ResolvedRefs
+
+## E — Hai nguồn prompt cùng lúc
+$ kubectl apply --dry-run=server -f $M/04-sai-cu-phap.yaml
+The AgentTemplate "lab13-hai-prompt" is invalid: spec: Invalid value: at most one of the fields in [systemPrompt systemPromptFrom] may be set
+
+## Dọn dẹp
+$ kubectl delete -f $M/03-loi-prompt.yaml -f $M/02-templates-agents.yaml -f $M/01-configmap-prompt.yaml --ignore-not-found
+agent.api.kagent.dev "lab13-loi-thieu-key" deleted from kagent namespace
+agent.api.kagent.dev "lab13-loi-thieu-cm" deleted from kagent namespace
+agent.api.kagent.dev "lab13-loi-include" deleted from kagent namespace
+agent.api.kagent.dev "lab13-loi-cu-phap" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab13-inline-prompt" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab13-cm-prompt" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab13-tpl-prompt" deleted from kagent namespace
+agent.api.kagent.dev "lab13-inline" deleted from kagent namespace
+agent.api.kagent.dev "lab13-cm" deleted from kagent namespace
+agent.api.kagent.dev "lab13-tpl" deleted from kagent namespace
+agent.api.kagent.dev "lab13-inline-agent" deleted from kagent namespace
+configmap "lab13-prompts" deleted from kagent namespace
+
+$ kubectl -n kagent get agents.api.kagent.dev
+No resources found in kagent namespace.
+
+$ kagent agent session list
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+

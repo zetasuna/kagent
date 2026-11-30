@@ -1,0 +1,206 @@
+# Lab 32 — vong1 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 08:49:15 · labs/32-byo-agent/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 41] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 45] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ M=labs/32-byo-agent/manifests
+[exit=0  0.0s]
+$ B=.runs/lab32; mkdir -p $B
+[exit=0  0.0s]
+$ cond() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='{range .status.conditions[*]}{.type}={.status} [{.reason}] {.message}{"\n"}{end}'; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ # Hỏi agent trong Session mới rồi xoá Session. Gặp 429 (key free tier: 15 request/phút, agent dùng tool gọi model nhiều lần
+$ # mỗi lượt) hoặc 503 (Google quá tải) thì chờ 60 s (hết một cửa sổ quota) rồi hỏi lại, tối đa 4 lần
+$ ask() { local sid out i; for i in 1 2 3 4; do sid=$(kagent agent session create --agent "$1" -o json | jq -r '.session.id'); out=$(kagent agent invoke --session "$sid" --task "$2" 2>&1); del "$sid"; printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ moi() { kagent agent session create --agent "$1" -o json | jq -r '.session.id'; }
+[exit=0  0.0s]
+$ # noi $S "cau hoi": hỏi tiếp trong Session có sẵn; gặp 429/503 thì chờ 60 s rồi hỏi lại (tối đa 4 lần)
+$ noi() { local out i; for i in 1 2 3 4; do out=$(kagent agent invoke --session "$1" --task "$2" 2>&1); printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ # day <goi Go> <ten>: build gói trong checkout kagent thành image, đẩy lên ttl.sh, in tham chiếu đã pin digest
+$ day() { podman build -q --platform linux/amd64 --build-arg BUILDPLATFORM=linux/amd64 --build-arg VERSION=lab32 \
+$     --build-arg BUILD_PACKAGE="$1" -t "$REPO-$2:24h" -f $B/kagent/go/Dockerfile $B/kagent/go >/dev/null \
+$   && podman push -q --digestfile "$B/$2.digest" "$REPO-$2:24h" && echo "$REPO-$2@$(cat "$B/$2.digest")"; }
+[exit=0  0.0s]
+
+########## [khoi 3, dong 67] A — API chặn Harness `byo` sai
+$ kubectl apply --dry-run=server -f $M/01-api-tu-choi.yaml
+Error from server (Invalid): error when creating "labs/32-byo-agent/manifests/01-api-tu-choi.yaml": Harness.api.kagent.dev "lab32-thieu-command" is invalid: spec: Invalid value: BYO harnesses must specify workload.command
+Error from server (Invalid): error when creating "labs/32-byo-agent/manifests/01-api-tu-choi.yaml": Harness.api.kagent.dev "lab32-thieu-image" is invalid: spec: Invalid value: BYO harnesses must specify workload.image
+Error from server (Invalid): error when creating "labs/32-byo-agent/manifests/01-api-tu-choi.yaml": Harness.api.kagent.dev "lab32-tag" is invalid: spec.workload.image: Invalid value: "ttl.sh/kagent-lab32-vi-du/byo:24h": spec.workload.image in body should match '^[^[:space:]@]+@sha256:[a-f0-9]{64}$'
+[exit=1  0.1s]
+
+########## [khoi 4, dong 74] B — Build và đẩy hai image
+$ rm -rf $B/kagent && git clone -q --depth 1 --branch v1.0.1 https://github.com/kagent-dev/kagent.git $B/kagent
+Note: switching to '558e3d761d8ed2b0d23bfef1867a9d1915210121'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+[exit=0  3.3s]
+$ mkdir -p $B/kagent/go/core/test/lab32 && cp labs/32-byo-agent/src/lab32/main.go $B/kagent/go/core/test/lab32/
+[exit=0  0.0s]
+$ export REPO=ttl.sh/kagent-lab32-$(uuidgen | cut -c1-8)
+[exit=0  0.0s]
+$ export BYO_IMAGE=$(day core/test/byoa2a/main.go byoa2a) LAB32_IMAGE=$(day core/test/lab32/main.go lab32)
+time="2026-11-30T08:49:21+07:00" level=warning msg="missing \"LDFLAGS\" build argument. Try adding \"--build-arg LDFLAGS=<VALUE>\" to the command line"
+time="2026-11-30T08:50:25+07:00" level=warning msg="missing \"LDFLAGS\" build argument. Try adding \"--build-arg LDFLAGS=<VALUE>\" to the command line"
+[exit=0  111.0s]
+$ printf 'export REPO=%s BYO_IMAGE=%s LAB32_IMAGE=%s\n' "$REPO" "$BYO_IMAGE" "$LAB32_IMAGE" >| $B/env; cat $B/env | tr ' ' '\n'
+export
+REPO=ttl.sh/kagent-lab32-fcd1feae
+BYO_IMAGE=ttl.sh/kagent-lab32-fcd1feae-byoa2a@sha256:59c71cb041ac66830036676db9759ef344b41000095ac8ea6d99d22c0b699eaf
+LAB32_IMAGE=ttl.sh/kagent-lab32-fcd1feae-lab32@sha256:af11ee7f41ddfb1915bf2e1cab77c799e5420455a013a20b5a643f9d293df7c4
+[exit=0  0.0s]
+$ podman run --rm --entrypoint /app "$REPO-lab32:24h" 2>&1 | head -2
+decode bootstrap descriptor: unexpected end of JSON input
+[exit=0  0.9s]
+
+########## [khoi 5, dong 86] C — Agent BYO mờ
+$ envsubst '$BYO_IMAGE' < $M/02-byoa2a.yaml | kubectl apply -f -
+harness.api.kagent.dev/lab32-mau created
+agenttemplate.api.kagent.dev/lab32-mau created
+agent.api.kagent.dev/lab32-mau created
+[exit=0  0.4s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab32-mau --timeout=300s
+agent.api.kagent.dev/lab32-mau condition met
+[exit=0  37.1s]
+$ cond lab32-mau
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=True [Ready] ActorTemplate golden snapshot is ready
+[exit=0  0.1s]
+$ curl -s http://localhost:8083/agents/kagent/lab32-mau/.well-known/agent-card.json | jq -c '{name, extensions: .capabilities.extensions}'
+{"name":"lab32_mau","extensions":null}
+[exit=0  0.0s]
+$ S=$(moi lab32-mau); noi $S "hello"; noi $S "hello again"; del $S
+BYO agent response
+BYO agent response
+[exit=0  3.7s]
+
+########## [khoi 6, dong 97] D — Agent BYO tự viết: cấu hình nhận được, RAM hay `/data`
+$ envsubst '$LAB32_IMAGE' < $M/03-lab32.yaml | kubectl apply -f -
+harness.api.kagent.dev/lab32-rieng created
+agenttemplate.api.kagent.dev/lab32-rieng created
+agent.api.kagent.dev/lab32-rieng created
+harness.api.kagent.dev/lab32-sai-cong created
+agent.api.kagent.dev/lab32-sai-cong created
+agent.api.kagent.dev/lab32-schema created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab32-rieng --timeout=300s
+agent.api.kagent.dev/lab32-rieng condition met
+[exit=0  34.1s]
+$ S1=$(moi lab32-rieng); echo "S1=$S1"
+S1=01a22a27-4f2a-732d-9c75-126760b4beb6
+[exit=0  0.1s]
+$ noi $S1 "xin chao"
+LAB32: XIN CHAO | luot_data=1 luot_ram=1 | name="" | description="Agent BYO tu viet cua lab 32." | instruction="Ban la agent BYO cua lab 32." | model=gemini-3.1-flash-lite | http_tools=1
+[exit=0  0.4s]
+$ noi $S1 "lan hai"
+LAB32: LAN HAI | luot_data=2 luot_ram=1 | name="" | description="Agent BYO tu viet cua lab 32." | instruction="Ban la agent BYO cua lab 32." | model=gemini-3.1-flash-lite | http_tools=1
+[exit=0  0.6s]
+$ noi $S1 "lan ba"
+LAB32: LAN BA | luot_data=3 luot_ram=1 | name="" | description="Agent BYO tu viet cua lab 32." | instruction="Ban la agent BYO cua lab 32." | model=gemini-3.1-flash-lite | http_tools=1
+[exit=0  0.6s]
+
+########## [khoi 7, dong 113] E — Đổi AgentTemplate, không build lại image
+$ kubectl -n kagent patch agenttemplates.api.kagent.dev lab32-rieng --type merge -p '{"spec": {"systemPrompt": "Prompt moi, khong build lai image."}}'
+agenttemplate.api.kagent.dev/lab32-rieng patched
+[exit=0  0.1s]
+$ sleep 15; kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab32-rieng --timeout=300s
+agent.api.kagent.dev/lab32-rieng condition met
+[exit=0  15.2s]
+$ noi $S1 "session cu"
+LAB32: SESSION CU | luot_data=4 luot_ram=1 | name="" | description="Agent BYO tu viet cua lab 32." | instruction="Ban la agent BYO cua lab 32." | model=gemini-3.1-flash-lite | http_tools=1
+[exit=0  0.4s]
+$ S2=$(moi lab32-rieng); noi $S2 "session moi"
+LAB32: SESSION MOI | luot_data=1 luot_ram=1 | name="" | description="Agent BYO tu viet cua lab 32." | instruction="Prompt moi, khong build lai image." | model=gemini-3.1-flash-lite | http_tools=1
+[exit=0  0.5s]
+$ del $S1; del $S2
+[exit=0  0.3s]
+
+########## [khoi 8, dong 124] F — Sai cổng mà vẫn READY
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab32-sai-cong --timeout=300s; cond lab32-sai-cong | grep '^Ready='
+agent.api.kagent.dev/lab32-sai-cong condition met
+Ready=True [Ready] ActorTemplate golden snapshot is ready
+[exit=0  0.2s]
+$ ask lab32-sai-cong "hello"
+Error: invoke Session: input was not accepted; retry after the session becomes available
+[exit=0  30.3s]
+
+########## [khoi 9, dong 131] G — Structured output trên `byo`
+$ cond lab32-schema | grep -E '^(Compatible|Ready)='
+Compatible=False [UnsupportedConfiguration] Harness runtime "byo" does not support structured output
+Ready=False [Blocked] blocked by Compatible
+[exit=0  0.1s]
+
+########## [khoi 10, dong 185] Dọn dẹp
+$ kagent agent session list          # còn Session nào thì: del <ID>
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ envsubst '$LAB32_IMAGE' < $M/03-lab32.yaml | kubectl delete -f - --ignore-not-found
+harness.api.kagent.dev "lab32-rieng" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab32-rieng" deleted from kagent namespace
+agent.api.kagent.dev "lab32-rieng" deleted from kagent namespace
+harness.api.kagent.dev "lab32-sai-cong" deleted from kagent namespace
+agent.api.kagent.dev "lab32-sai-cong" deleted from kagent namespace
+agent.api.kagent.dev "lab32-schema" deleted from kagent namespace
+[exit=0  0.1s]
+$ envsubst '$BYO_IMAGE' < $M/02-byoa2a.yaml | kubectl delete -f - --ignore-not-found
+harness.api.kagent.dev "lab32-mau" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab32-mau" deleted from kagent namespace
+agent.api.kagent.dev "lab32-mau" deleted from kagent namespace
+[exit=0  0.1s]
+$ podman rmi $(podman images --format '{{.Repository}}:{{.Tag}}' | grep kagent-lab32-)
+Untagged: ttl.sh/kagent-lab32-fcd1feae-lab32:24h
+Untagged: ttl.sh/kagent-lab32-fcd1feae-byoa2a:24h
+Deleted: 1ad871165c8343700c327a63e9b84d27de89aa98463ebdd39d94fc0f87b403d0
+Deleted: df0e0865497bb3e8ffcc1f6dbbfed1fb5cc5bc8f10c88bf34e8e5076e7a9b845
+Deleted: 0f8b88c8f56b10221e706a2e006adf6db0474a31bbd2bd427ec45a0f6db0d800
+Deleted: ea248b8de9338de94b6e7bf8f480a6a849414e6a20d0cda64dfee02a31f3ccb3
+Deleted: f1632801b7ffa2df8f926ea91a520862ff86a00b5ff1bd684053076a31277ee5
+Deleted: dcdc709414cb9e1d058f3e731d17b95a571824438330feeb2b99a68de2270c06
+Deleted: 75af91301c9493f0434b0f9682e2430d962f4f232bec1e0ac46c89afd4fc55c3
+Deleted: 1bed587e9110dd4b2afd7f5defb6075a94de3d50393ed4496c0fde2997da245c
+Deleted: c71e3232632a2a70e2efcbbb4aedb9a73f39c05a93fea573865d03ac0c0112ee
+Deleted: 86fd1c398d4eaf25219fe6ed78e53f55939aae76e7a02112331dde4da2ab0cb4
+Deleted: 1a1dc85ccf6b1e991223806e1f533df6e0efe98742b1067fb1c0632843691ed0
+Deleted: 44e17be104a45f234e488bd4c4cc7ad5eb7b539e8fe3ca55752b98e957744ed4
+Deleted: f407e19b9a559b5dd73cd229cd95d5b7d07eed41d6e6df3a1f4c163d32694cf8
+Deleted: e01b31f24e0afe7935cf99e81172a51651c002fc321665adafcb03dfd724b239
+Deleted: a5abc84d5086f0c09ab0d72a78f130858e465b935e0e343b12f94b43943737cd
+Deleted: 54b548154111117ec2ec6c0de788b40003293c3ef0a757fc0822b4920aa60b2b
+Deleted: fd786370ac5c800fab4644d467e598d24a9a20951cf09b0fe2ee4becc015a1bb
+Deleted: 139e14512ca43778198754049a0a54e22f52f27f142ba332212de57f70d70b49
+Deleted: e129f3f17e85d2ace9d74e7731db748510bf94dc301598625e64b10aa453a054
+[exit=0  0.4s]
+$ rm -rf $B
+[exit=0  0.1s]
+$ # Image trên ttl.sh tự hết hạn sau 24 giờ. Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-11-30 08:53:18

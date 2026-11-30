@@ -1,0 +1,19 @@
+Warning: kagent release not found, skipping uninstallation
+Warning: substrate release not found, skipping uninstallation
+
+kagent uninstalled successfully
+
+The kagent namespace stays, with anything else in it. To delete it and everything it holds:
+  kubectl delete namespace kagent
+EXIT=0  12 s
+
+### Con sot sau kagent uninstall
+$ helm list -A -a (Helm 3)
+NAME   	NAMESPACE     	REVISION	UPDATED                                	STATUS  	CHART         	APP VERSION
+$ namespaces
+kagent               Active   7m21s
+$ CRD
+$ ClusterTrustBundle *.ate.dev
+$ kubectl -n kagent get all,secret,cm,pvc
+NAME                         DATA   AGE
+configmap/kube-root-ca.crt   1      7m21s

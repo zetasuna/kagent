@@ -1,0 +1,47 @@
+# Ba lỗi chỉ lộ ở condition EgressPoliciesApplied (Agent vẫn Ready).
+---
+# Secret không tồn tại → InvalidEgressPolicy
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: lab34-thieu-secret
+  namespace: kagent
+spec:
+  destinations:
+    - origin: https://example.org
+      authentication:
+        header: X-Token
+        secretKeyRef:
+          name: lab34-khong-co
+          key: token
+---
+# Cùng origin + header như lab34-httpbin nhưng khác prefix → EgressGrantConflict khi chọn cả hai
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: lab34-xung-dot
+  namespace: kagent
+spec:
+  destinations:
+    - origin: https://httpbin.org
+      authentication:
+        header: X-Lab34-Token
+        prefix: "Token "
+        secretKeyRef:
+          name: lab34-token
+          key: token
+---
+# Policy ở namespace khác: Agent chỉ chọn được theo tên trong namespace của nó
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab34-khac
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: lab34-o-namespace-khac
+  namespace: lab34-khac
+spec:
+  destinations:
+    - origin: https://example.com

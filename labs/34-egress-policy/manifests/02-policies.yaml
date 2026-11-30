@@ -1,0 +1,36 @@
+# Ba EgressPolicy: cấp đích thường, cấp đích kèm credential từ Secret, và wildcard.
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: lab34-pypi
+  namespace: kagent
+spec:
+  destinations:
+    - origin: https://pypi.org
+    - origin: https://files.pythonhosted.org
+---
+# httpbin.org/headers trả lại mọi header nhận được → thấy gateway chèn token
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: lab34-httpbin
+  namespace: kagent
+spec:
+  destinations:
+    - origin: https://httpbin.org
+      authentication:
+        header: X-Lab34-Token
+        prefix: "Bearer "
+        secretKeyRef:
+          name: lab34-token
+          key: token
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: lab34-wildcard
+  namespace: kagent
+spec:
+  destinations:
+    - origin: https://*.github.com

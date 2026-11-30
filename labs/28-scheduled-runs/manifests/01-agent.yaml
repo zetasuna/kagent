@@ -1,0 +1,17 @@
+# Agent nhận prompt từ schedule. Có built-in bash để tạo lượt chạy lâu (bước timeout, kill Actor).
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab28-agent
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Agent cho scheduled runs
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |
+        You are a concise assistant. When asked to run a command, use your bash tool,
+        run exactly what was given, and return the raw output only.
+  harnessRef:
+    name: kagent-default

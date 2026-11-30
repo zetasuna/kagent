@@ -1,0 +1,43 @@
+Error: failed to install substrate-atelet: failed to run helm: exit status 1: Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-atelet:1.0.0
+Digest: sha256:d1f92b24afe45c34b87f56446fb450f46c3e13869951df475867c7096ddf403f
+I1129 20:10:45.138689  466147 warnings.go:107] "Warning: would violate PodSecurity \"restricted:latest\": unrestricted capabilities (container \"atelet\" must not include \"CHOWN\", \"DAC_OVERRIDE\", \"FOWNER\", \"FSETID\" in securityContext.capabilities.add), restricted volume types (volumes \"ate-base\", \"kubelet-plugins\", \"device-plugins\", \"host-dev\" use restricted volume type \"hostPath\"), runAsNonRoot != true (pod or containers \"objectstore-plugin\", \"atelet\" must set securityContext.runAsNonRoot=true), runAsUser=0 (containers \"objectstore-plugin\", \"atelet\" must not set runAsUser=0), seccompProfile (pod or containers \"objectstore-plugin\", \"atelet\" must set securityContext.seccompProfile.type to \"RuntimeDefault\" or \"Localhost\")"
+Error: context deadline exceeded: Release "substrate-atelet" does not exist. Installing it now.
+EXIT=1  339 s
+
+### Chan doan (sau khi kagent install that bai)
+$ kubectl get ns ate-system kagent --show-labels
+NAME         STATUS   AGE     LABELS
+ate-system   Active   6m30s   kubernetes.io/metadata.name=ate-system,name=ate-system
+kagent       Active   6m34s   ate.dev/api-access=true,kubernetes.io/metadata.name=kagent,name=kagent
+$ kubectl -n ate-system get events --field-selector involvedObject.name=atelet | tail -2
+6m          Warning   FailedCreate   daemonset/atelet   Error creating: pods "atelet-jdc2x" is forbidden: violates PodSecurity "baseline:latest": hostPath volumes (volumes "ate-base", "kubelet-plugins", "device-plugins", "host-dev")
+34s         Warning   FailedCreate   daemonset/atelet   (combined from similar events): Error creating: pods "atelet-jm765" is forbidden: violates PodSecurity "baseline:latest": hostPath volumes (volumes "ate-base", "kubelet-plugins", "device-plugins", "host-dev")
+$ talosctl get admissioncontrolconfigs (PodSecurity defaults)
+            defaults:
+                audit: restricted
+                audit-version: latest
+                enforce: baseline
+                enforce-version: latest
+                warn: restricted
+                warn-version: latest
+$ helm list -A (Helm 3)
+NAME             	NAMESPACE                       	REVISION	UPDATED                                	STATUS  	CHART                  	APP VERSION
+kagent-crds      	kagent                          	1       	2026-11-29 20:10:12.334847546 +0700 +07	deployed	kagent-crds-1.0.1      	           
+metallb          	metallb-system                  	2       	2026-11-15 23:45:59.15642323 +0700 +07 	deployed	metallb-0.16.2         	v0.16.2    
+substrate-atelet 	ate-system                      	1       	2026-11-29 20:10:44.91713679 +0700 +07 	failed  	substrate-atelet-1.0.0 	v1.0.0     
+substrate-crds   	ate-system                      	1       	2026-11-29 20:10:16.358832014 +0700 +07	deployed	substrate-crds-1.0.0   	v1.0.0     
+substrate-podcert	podcertificate-controller-system	1       	2026-11-29 20:10:20.411822378 +0700 +07	deployed	substrate-podcert-1.0.0	v1.0.0     
+traefik          	traefik                         	2       	2026-11-15 23:47:11.240653787 +0700 +07	deployed	traefik-42.4.0         	v3.7.18    
+
+### Dev DB do kagent install dung (nhan dinh 2)
+$ kubectl -n kagent get pods,sts -o wide
+NAME                                     READY   STATUS    RESTARTS   AGE     IP             NODE            NOMINATED NODE   READINESS GATES
+pod/kagent-postgresql-566dbb9bc5-5qmqm   2/2     Running   0          6m35s   10.244.1.208   talos-6db-877   <none>           <none>
+$ image cua DB
+$ pg_available_extensions vector trong pod/kagent-postgresql-566dbb9bc5-5qmqm
+error: container postgres is not valid for pod kagent-postgresql-566dbb9bc5-5qmqm out of: postgresql, tls-reloader (init)
+$ kubectl -n kagent get deploy kagent-postgresql (image)
+postgresql=postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+init tls-reloader=postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+$ pg_available_extensions vector
+KHONG CO extension vector

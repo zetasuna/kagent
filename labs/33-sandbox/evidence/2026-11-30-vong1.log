@@ -1,0 +1,257 @@
+# Lab 33 — vong1 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 08:54:33 · labs/33-sandbox/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 39] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 43] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ M=labs/33-sandbox/manifests
+[exit=0  0.0s]
+$ B=.runs/lab33; mkdir -p $B
+[exit=0  0.0s]
+$ KHACH=khach@example.com
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ # Hỏi agent trong Session mới rồi xoá Session. Gặp 429 (key free tier: 15 request/phút, agent dùng tool gọi model nhiều lần
+$ # mỗi lượt) hoặc 503 (Google quá tải) thì chờ 60 s (hết một cửa sổ quota) rồi hỏi lại, tối đa 4 lần
+$ ask() { local sid out i; for i in 1 2 3 4; do sid=$(kagent agent session create --agent "$1" -o json | jq -r '.session.id'); out=$(kagent agent invoke --session "$sid" --task "$2" 2>&1); del "$sid"; printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ tcond() { kubectl -n kagent get sandboxtemplates.api.kagent.dev "$1" -o jsonpath='{range .status.conditions[*]}{.type}={.status} [{.reason}] {.message}{"\n"}{end}'; }
+[exit=0  0.0s]
+$ # tao <ten> [ttl]: tạo Sandbox từ lab33-python, in ID
+$ tao() { kagent sandbox create lab33-python --request-id "lab33-$1-$(uuidgen | cut -c1-8)" --name "lab33-$1" ${2:+--ttl=$2} -o json | jq -er '.id | select(length > 0)'; }
+[exit=0  0.0s]
+$ sx() { local id=$1; shift; kagent sandbox exec "$id" -- "$@"; }     # sx <id> lenh...
+[exit=0  0.0s]
+
+########## [khoi 3, dong 62] A — Cấu hình sandbox của bản cài
+$ helm get values kagent -n kagent -a -o json | jq -c '.config.sandboxes'
+{"cpu":"1","defaultTtl":"3600s","guestImage":"ghcr.io/kagent-dev/kagent/sandbox-guest@sha256:16e84a2285119ce02cc6ba45ea7f68181eb1527335de85477614fb9a6b5ecf03","maxTtl":"86400s","memory":"1Gi"}
+[exit=0  0.1s]
+$ sed -n '1,20p' upstream/1.0.1/docs/_assets/versions/sandbox-guest-image.md; echo
+ghcr.io/kagent-dev/kagent/sandbox-guest@sha256:354825706868fc4d39300fe7795f4fa04d1eb53c3c93fb5b65b5da76f8222db7
+[exit=0  0.0s]
+
+########## [khoi 4, dong 70] B — SandboxTemplate
+$ kubectl apply --dry-run=server -f $M/03-api-tu-choi.yaml
+Error from server (Invalid): error when creating "labs/33-sandbox/manifests/03-api-tu-choi.yaml": SandboxTemplate.api.kagent.dev "lab33-tag" is invalid: spec.workload.image: Invalid value: "docker.io/library/python:3.13-slim": spec.workload.image in body should match '^[^[:space:]@]+@sha256:[a-f0-9]{64}$'
+Error from server (BadRequest): error when creating "labs/33-sandbox/manifests/03-api-tu-choi.yaml": SandboxTemplate in version "v1alpha3" cannot be handled as a SandboxTemplate: strict decoding error: unknown field "spec.env[0].valueFrom"
+[exit=1  0.1s]
+$ kubectl apply -f $M/01-template.yaml
+sandboxtemplate.api.kagent.dev/lab33-python created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready sandboxtemplates.api.kagent.dev/lab33-python --timeout=300s; tcond lab33-python
+sandboxtemplate.api.kagent.dev/lab33-python condition met
+Ready=True [Prepared] Sandbox runtime is prepared
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+[exit=0  19.2s]
+$ kagent sandbox templates
+NAMESPACE  NAME          IMAGE
+kagent     lab33-python  docker.io/library/python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+[exit=0  0.2s]
+
+########## [khoi 5, dong 80] C — CLI: exec, file, process chạy nền
+$ SB=$(tao chinh 30m); echo "SB=$SB"
+SB=01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67
+[exit=0  0.2s]
+$ kagent sandbox get $SB
+ID                                    TEMPLATE             STATE                OPERATION               EXPIRES               FAILURE
+01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67  kagent/lab33-python  RUNTIME_STATE_READY  RUNTIME_OPERATION_NONE  2026-11-30T02:24:56Z  
+[exit=0  0.1s]
+$ sx $SB pwd
+Process proc-34a993e6d1d8d450df965987 in sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: started (stdout offset 0, stderr offset 0)
+/data/workspace
+Process proc-34a993e6d1d8d450df965987: PROCESS_STATE_EXITED, exit_code=0
+[exit=0  0.1s]
+$ sx $SB sh -c 'python --version; echo "LAB33=$LAB33"; id'
+Process proc-3ed8407893150841b12551ba in sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: started (stdout offset 0, stderr offset 0)
+Python 3.13.18
+LAB33=co-env-tu-template
+uid=0(root) gid=0(root) groups=0(root)
+Process proc-3ed8407893150841b12551ba: PROCESS_STATE_EXITED, exit_code=0
+[exit=0  0.1s]
+$ printf 'import json\nprint(json.dumps({"tong": sum(range(101))}))\n' >| $B/tinh.py
+[exit=0  0.0s]
+$ kagent sandbox upload $SB $B/tinh.py tinh.py
+Wrote 57 bytes to tinh.py
+[exit=0  0.1s]
+$ sx $SB sh -c 'python tinh.py > ket-qua.json; cat ket-qua.json'
+Process proc-20950d1879f1615ca79428d9 in sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: started (stdout offset 0, stderr offset 0)
+{"tong": 5050}
+Process proc-20950d1879f1615ca79428d9: PROCESS_STATE_EXITED, exit_code=0
+[exit=0  0.6s]
+$ kagent sandbox download $SB ket-qua.json $B/ket-qua.json; sed -n '1,40p' $B/ket-qua.json
+.runs/lab33/ket-qua.json
+{"tong": 5050}
+[exit=0  0.1s]
+$ P=$(kagent sandbox exec $SB --wait=false -o json -- sh -c 'for i in $(seq 1 30); do echo "nhip $i"; sleep 1; done' | jq -r 'select(.event == "started").process_id'); echo "P=$P"
+P=proc-85ec1cc457e8022268d7f7ee
+[exit=0  0.1s]
+$ sleep 3; kagent sandbox process $SB $P
+proc-85ec1cc457e8022268d7f7ee	PROCESS_STATE_RUNNING
+[exit=0  3.1s]
+$ kagent sandbox kill $SB $P; kagent sandbox wait $SB $P
+proc-85ec1cc457e8022268d7f7ee	PROCESS_STATE_RUNNING
+nhip 1
+nhip 2
+nhip 3
+nhip 4
+Process proc-85ec1cc457e8022268d7f7ee: PROCESS_STATE_EXITED, exit_code=137
+Error: sandbox process exited with code 137
+[exit=137  0.1s]
+
+########## [khoi 6, dong 97] D — Tài nguyên và mạng
+$ sx $SB sh -c 'nproc; cat /sys/fs/cgroup/cpu.max /sys/fs/cgroup/memory.max 2>&1; free -m 2>&1 | head -2'
+Process proc-65ce63e917ce1629881c9a06 in sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: started (stdout offset 0, stderr offset 0)
+2
+cat: /sys/fs/cgroup/cpu.max: No such file or directory
+cat: /sys/fs/cgroup/memory.max: No such file or directory
+sh: 1: free: not found
+Process proc-65ce63e917ce1629881c9a06: PROCESS_STATE_EXITED, exit_code=0
+[exit=0  0.6s]
+$ sx $SB python -c 'b = bytearray(1536 * 1024 * 1024); print("cap phat 1.5 GiB OK")'; echo "ma thoat: $?"
+Process proc-163d520a38492f57541e3f7e in sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: started (stdout offset 0, stderr offset 0)
+Process proc-163d520a38492f57541e3f7e in sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: interrupted (stdout offset 0, stderr offset 0)
+Error: wait interrupted; sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67 process proc-163d520a38492f57541e3f7e (stdout offset 0, stderr offset 0); use sandbox wait to continue: rpc error: code = Unavailable desc = upstream connection failed
+ma thoat: 1
+[exit=0  2.0s]
+$ sx $SB python -c 'import urllib.request; urllib.request.urlopen("https://pypi.org", timeout=10); print("CO MANG")'; echo "ma thoat: $?"
+Error: start process in sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: command may have started; do not blindly retry: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+ma thoat: 1
+[exit=0  30.1s]
+
+########## [khoi 7, dong 106] E — Suspend và resume
+$ sx $SB sh -c 'echo ben > /data/workspace/ben.txt; echo tam > /tmp/tam.txt'
+Error: start process in sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: command may have started; do not blindly retry: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+[exit=1  30.1s]
+$ P=$(kagent sandbox exec $SB --wait=false -o json -- sleep 600 | jq -r 'select(.event == "started").process_id')
+Error: start process in sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: command may have started; do not blindly retry: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+[exit=0  30.1s]
+$ kagent sandbox get $SB | tee $B/truoc.txt
+ID                                    TEMPLATE             STATE                OPERATION               EXPIRES               FAILURE
+01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67  kagent/lab33-python  RUNTIME_STATE_READY  RUNTIME_OPERATION_NONE  2026-11-30T02:24:56Z  
+[exit=0  0.1s]
+$ kagent sandbox suspend $SB; sleep 5; kagent sandbox get $SB
+Error: suspend sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: rpc error: code = Unavailable desc = Sandbox operation failed
+ID                                    TEMPLATE             STATE                OPERATION                  EXPIRES               FAILURE
+01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67  kagent/lab33-python  RUNTIME_STATE_READY  RUNTIME_OPERATION_SUSPEND  2026-11-30T02:24:56Z  Runtime operation is pending; retry the lifecycle request
+[exit=0  5.1s]
+$ kagent sandbox resume $SB; sleep 5; kagent sandbox get $SB | tee $B/sau.txt
+Error: resume sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: rpc error: code = Unavailable desc = Sandbox operation failed
+ID                                    TEMPLATE             STATE                OPERATION                 EXPIRES               FAILURE
+01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67  kagent/lab33-python  RUNTIME_STATE_READY  RUNTIME_OPERATION_RESUME  2026-11-30T02:24:56Z  Runtime operation is pending; retry the lifecycle request
+[exit=0  5.1s]
+$ sx $SB sh -c 'cat /data/workspace/ben.txt /tmp/tam.txt 2>&1'
+Error: start process in sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: command may have started; do not blindly retry: rpc error: code = DeadlineExceeded desc = context deadline exceeded
+[exit=1  30.1s]
+$ kagent sandbox process $SB $P
+Error: accepts 2 arg(s), received 1
+[exit=1  0.0s]
+
+########## [khoi 8, dong 120] F — Thời gian sống và kích thước file
+$ tao qua-24h 25h
+Error: ttl must be between 1s and 24h
+[exit=4  0.1s]
+$ NGAN=$(tao ngan 2m); echo "NGAN=$NGAN"; kagent sandbox get $NGAN
+NGAN=01a22a2b-a8c5-74c9-bb98-029ff97ede79
+ID                                    TEMPLATE             STATE                OPERATION               EXPIRES               FAILURE
+01a22a2b-a8c5-74c9-bb98-029ff97ede79  kagent/lab33-python  RUNTIME_STATE_READY  RUNTIME_OPERATION_NONE  2026-11-30T01:59:14Z  
+[exit=0  0.4s]
+$ head -c $((63 * 1024 * 1024)) /dev/zero >| $B/63m; head -c $((65 * 1024 * 1024)) /dev/zero >| $B/65m
+[exit=0  0.1s]
+$ kagent sandbox upload $SB $B/63m 63m; echo "ma thoat 63 MiB: $?"
+Error: upload failed; remote file may be partial: rpc error: code = Unavailable desc = ingress failed
+ma thoat 63 MiB: 1
+[exit=0  60.1s]
+$ kagent sandbox upload $SB $B/65m 65m; echo "ma thoat 65 MiB: $?"
+Error: upload requires a regular file of at most 64 MiB
+ma thoat 65 MiB: 1
+[exit=0  0.1s]
+$ sleep 150; kagent sandbox get $NGAN; sx $NGAN echo con-song
+ID                                    TEMPLATE             STATE                  OPERATION               EXPIRES               FAILURE
+01a22a2b-a8c5-74c9-bb98-029ff97ede79  kagent/lab33-python  RUNTIME_STATE_DELETED  RUNTIME_OPERATION_NONE  2026-11-30T01:59:14Z  
+Error: start process in sandbox 01a22a2b-a8c5-74c9-bb98-029ff97ede79: command may have started; do not blindly retry: rpc error: code = FailedPrecondition desc = Sandbox is not ready or has expired
+[exit=1  150.1s]
+
+########## [khoi 9, dong 132] G — Ownership
+$ kagent sandbox list
+ID                                    TEMPLATE             STATE                OPERATION                 EXPIRES               FAILURE
+01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67  kagent/lab33-python  RUNTIME_STATE_READY  RUNTIME_OPERATION_RESUME  2026-11-30T02:24:56Z  Runtime operation is pending; retry the lifecycle request
+[exit=0  0.1s]
+$ kagent sandbox list --user-id $KHACH
+ID  TEMPLATE  STATE  OPERATION  EXPIRES  FAILURE
+[exit=0  0.1s]
+$ kagent sandbox get $SB --user-id $KHACH
+Error: get sandbox 01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67: rpc error: code = NotFound desc = Sandbox or process not found
+[exit=1  0.1s]
+
+########## [khoi 10, dong 140] H — Agent dùng sandbox tools
+$ kubectl apply -f $M/02-agent.yaml
+agent.api.kagent.dev/lab33-code-runner created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab33-code-runner --timeout=300s
+agent.api.kagent.dev/lab33-code-runner condition met
+[exit=0  4.9s]
+$ ask lab33-code-runner "Write and run a Python program that prints the first 10 prime numbers."
+The Python program has been executed successfully in the sandbox.
+
+**Output:**
+`[2, 3, 5, 7, 11, 13, 17, 19, 23, 29]`
+
+**Exit Code:** 0
+**Sandbox ID:** 01a22a2e-faca-7dbe-a7c9-1868c65ec53a
+[exit=0  14.6s]
+$ kagent sandbox list
+ID                                    TEMPLATE             STATE                OPERATION                 EXPIRES               FAILURE
+01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67  kagent/lab33-python  RUNTIME_STATE_READY  RUNTIME_OPERATION_RESUME  2026-11-30T02:24:56Z  Runtime operation is pending; retry the lifecycle request
+[exit=0  0.1s]
+$ ask lab33-code-runner "Write and run a Python program that prints the Python version. Keep the Sandbox, do not delete it."
+Python version: 3.13.18 (main, Nov 24 2026, 05:01:16) [GCC 14.2.0]
+Exit code: 0
+Sandbox ID: 01a22a2f-3423-7599-8706-b437cff227cf
+[exit=0  9.9s]
+$ kagent sandbox list
+ID                                    TEMPLATE             STATE                OPERATION                 EXPIRES               FAILURE
+01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67  kagent/lab33-python  RUNTIME_STATE_READY  RUNTIME_OPERATION_RESUME  2026-11-30T02:24:56Z  Runtime operation is pending; retry the lifecycle request
+01a22a2f-3423-7599-8706-b437cff227cf  kagent/lab33-python  RUNTIME_STATE_READY  RUNTIME_OPERATION_NONE    2026-11-30T02:16:06Z  
+[exit=0  0.1s]
+
+########## [khoi 11, dong 153] I — Template hỏng
+$ kubectl apply -f $M/04-template-hong.yaml
+sandboxtemplate.api.kagent.dev/lab33-hong created
+[exit=0  0.1s]
+$ sleep 60; tcond lab33-hong
+Ready=False [ActorTemplateRetrying] golden build failed (GoldenActorCrashed): could not pull image docker.io/library/python@sha256:0000000000000000000000000000000000000000000000000000000000000000, retry 2 at 2026-11-30T02:02:51Z
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+[exit=0  60.1s]
+
+########## [khoi 12, dong 210] Dọn dẹp
+$ for s in $(kagent sandbox list -o json | jq -r '.sandboxes[]?.id'); do kagent sandbox delete $s; done
+ID                                    TEMPLATE             STATE                  OPERATION               EXPIRES               FAILURE
+01a22a29-8e3d-72a7-bdcd-fc62c7a4cb67  kagent/lab33-python  RUNTIME_STATE_DELETED  RUNTIME_OPERATION_NONE  2026-11-30T02:24:56Z  
+ID                                    TEMPLATE             STATE                  OPERATION               EXPIRES               FAILURE
+01a22a2f-3423-7599-8706-b437cff227cf  kagent/lab33-python  RUNTIME_STATE_DELETED  RUNTIME_OPERATION_NONE  2026-11-30T02:16:06Z  
+[exit=0  0.3s]
+$ kagent sandbox list                  # mong đợi: trống (nếu còn: kagent sandbox delete <ID>)
+ID  TEMPLATE  STATE  OPERATION  EXPIRES  FAILURE
+[exit=0  0.1s]
+$ kagent agent session list            # còn Session nào thì: del <ID>
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ kubectl delete -f $M/02-agent.yaml -f $M/04-template-hong.yaml -f $M/01-template.yaml --ignore-not-found
+agent.api.kagent.dev "lab33-code-runner" deleted from kagent namespace
+sandboxtemplate.api.kagent.dev "lab33-hong" deleted from kagent namespace
+sandboxtemplate.api.kagent.dev "lab33-python" deleted from kagent namespace
+[exit=0  0.2s]
+$ rm -rf $B
+[exit=0  0.0s]
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-11-30 09:02:15

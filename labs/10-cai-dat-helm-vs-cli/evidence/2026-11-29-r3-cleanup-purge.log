@@ -1,0 +1,115 @@
+Se xoa:
+  - Helm release: kagent, kagent-crds (namespace kagent)
+  - Postgres test: statefulset/service/pvc/secret trong namespace kagent
+  - Namespace: kagent (xoa het du lieu ben trong)
+  - CRD kagent:
+      customresourcedefinition.apiextensions.k8s.io/agents.api.kagent.dev
+      customresourcedefinition.apiextensions.k8s.io/agenttemplates.api.kagent.dev
+      customresourcedefinition.apiextensions.k8s.io/egresspolicies.api.kagent.dev
+      customresourcedefinition.apiextensions.k8s.io/harnesses.api.kagent.dev
+      customresourcedefinition.apiextensions.k8s.io/modelconfigs.api.kagent.dev
+      customresourcedefinition.apiextensions.k8s.io/modelproviderconfigs.api.kagent.dev
+      customresourcedefinition.apiextensions.k8s.io/remotemcpservers.api.kagent.dev
+      customresourcedefinition.apiextensions.k8s.io/sandboxtemplates.api.kagent.dev
+  - ClusterRole/Binding kagent:
+      clusterrole.rbac.authorization.k8s.io/kagent-management-role
+      clusterrole.rbac.authorization.k8s.io/kagent-reconciliation-role
+      clusterrole.rbac.authorization.k8s.io/kagent-tools-cluster-admin-role
+      clusterrolebinding.rbac.authorization.k8s.io/kagent-management-rolebinding
+      clusterrolebinding.rbac.authorization.k8s.io/kagent-reconciliation-rolebinding
+      clusterrolebinding.rbac.authorization.k8s.io/kagent-tools-cluster-admin-rolebinding
+  - Helm release: substrate, substrate-atelet, substrate-crds (namespace ate-system), substrate-podcert (namespace podcertificate-controller-system)
+  - Namespace: ate-system (gom rustfs, PVC rustfs-data va snapshot)
+  - Namespace: podcertificate-controller-system (do kagent-setup.sh tao)
+  - CRD Substrate:
+      customresourcedefinition.apiextensions.k8s.io/csidriverconfigs.ate.dev
+      customresourcedefinition.apiextensions.k8s.io/sandboxconfigs.ate.dev
+      customresourcedefinition.apiextensions.k8s.io/workerpools.ate.dev
+  - ClusterRole/Binding Substrate:
+      clusterrole.rbac.authorization.k8s.io/ate-api-server-role
+      clusterrole.rbac.authorization.k8s.io/ate-controller
+      clusterrole.rbac.authorization.k8s.io/atelet-role
+      clusterrole.rbac.authorization.k8s.io/podcert-ate-dev-signer
+      clusterrolebinding.rbac.authorization.k8s.io/ate-api-server-binding
+      clusterrolebinding.rbac.authorization.k8s.io/ate-controller
+      clusterrolebinding.rbac.authorization.k8s.io/atelet-binding
+      clusterrolebinding.rbac.authorization.k8s.io/podcert-ate-dev-signer
+  - ClusterTrustBundle cua signer *.ate.dev:
+      clustertrustbundle/egress-mitm.ate.dev:mitm:primary-bundle
+      clustertrustbundle/podidentity.podcert.ate.dev:identity:primary-bundle
+      clustertrustbundle/postgres.podcert.ate.dev:identity:primary-bundle
+      clustertrustbundle/servicedns.podcert.ate.dev:identity:primary-bundle
+
+[1;34m==> Go Helm release kagent[0m
+release "kagent" uninstalled
+release "kagent-crds" uninstalled
+
+[1;34m==> Xoa Postgres test va Secret[0m
+statefulset.apps "kagent-postgres" deleted from kagent namespace
+service "kagent-postgres" deleted from kagent namespace
+persistentvolumeclaim "data-kagent-postgres-0" deleted from kagent namespace
+secret "pg-admin" deleted from kagent namespace
+secret "kagent-pg-passwords" deleted from kagent namespace
+secret "kagent-postgres-owner" deleted from kagent namespace
+secret "kagent-postgres-readwrite" deleted from kagent namespace
+secret "kagent-gemini" deleted from kagent namespace
+
+[1;34m==> Xoa CRD kagent[0m
+  da xoa CRD agents.api.kagent.dev
+  da xoa CRD agenttemplates.api.kagent.dev
+  da xoa CRD egresspolicies.api.kagent.dev
+  da xoa CRD harnesses.api.kagent.dev
+  da xoa CRD modelconfigs.api.kagent.dev
+  da xoa CRD modelproviderconfigs.api.kagent.dev
+  da xoa CRD remotemcpservers.api.kagent.dev
+  da xoa CRD sandboxtemplates.api.kagent.dev
+
+[1;34m==> Xoa namespace kagent[0m
+namespace "kagent" deleted
+
+[1;34m==> Xoa CR cua Substrate khi controller con chay (toi da 60s moi loai)[0m
+
+[1;34m==> Go Helm release Substrate[0m
+These resources were kept due to the resource policy:
+[PersistentVolumeClaim] rustfs-data
+
+release "substrate" uninstalled
+release "substrate-atelet" uninstalled
+release "substrate-podcert" uninstalled
+release "substrate-crds" uninstalled
+
+[1;34m==> Xoa namespace ate-system[0m
+namespace "ate-system" deleted
+
+[1;34m==> Xoa namespace podcertificate-controller-system[0m
+namespace "podcertificate-controller-system" deleted
+
+[1;34m==> Xoa CRD Substrate[0m
+  da xoa CRD csidriverconfigs.ate.dev
+  da xoa CRD sandboxconfigs.ate.dev
+  da xoa CRD workerpools.ate.dev
+
+[1;34m==> Xoa ClusterRole/Binding Substrate con sot[0m
+
+[1;34m==> Xoa ClusterTrustBundle cua signer *.ate.dev[0m
+clustertrustbundle.certificates.k8s.io "egress-mitm.ate.dev:mitm:primary-bundle" deleted
+clustertrustbundle.certificates.k8s.io "podidentity.podcert.ate.dev:identity:primary-bundle" deleted
+clustertrustbundle.certificates.k8s.io "postgres.podcert.ate.dev:identity:primary-bundle" deleted
+clustertrustbundle.certificates.k8s.io "servicedns.podcert.ate.dev:identity:primary-bundle" deleted
+
+[1;34m==> Xoa /var/lib/ate tren cac node (PURGE_NODE_DATA=true)[0m
+  talos-6db-877: da xoa (482.1M)
+  talos-aoa-pf2: da xoa (1017.7M)
+  talos-h2s-2pa: bo qua (khong co /var/lib/ate hoac pod tam loi)
+
+[1;34m==> Xoa ClusterRole/Binding kagent con sot[0m
+
+[1;34m==> Kiem tra con sot[0m
+  helm: sach
+  namespace: sach
+  crd: sach
+  pv: sach
+  clustertrustbundle (*.ate.dev): sach
+
+Xong.
+EXIT=0  118 s

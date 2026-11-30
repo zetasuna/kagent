@@ -1,0 +1,627 @@
+# Lab 24 — vong2 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 03:21:35 · labs/24-human-in-the-loop/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 45] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 49] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ export PATH=$PWD/.runs/grpcurl:$PATH      # grpcurl tải ở lab 14 (vô hại nếu đã cài bằng dnf)
+[exit=0  0.0s]
+$ M=labs/24-human-in-the-loop/manifests
+[exit=0  0.0s]
+$ C=oci://ghcr.io/kagent-dev/kagent/helm/kagent
+[exit=0  0.0s]
+$ B=.runs/lab24; mkdir -p $B                                   # phản hồi gần nhất lưu ở $B/last.json
+[exit=0  0.0s]
+$ HX=https://kagent.dev/extensions/hitl/v1
+[exit=0  0.0s]
+$ cond() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='{range .status.conditions[*]}{.type}={.status} [{.reason}] {.message}{"\n"}{end}'; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ # Hỏi agent trong Session mới rồi xoá Session. Gặp 429 (key free tier: 15 request/phút, agent dùng tool gọi model nhiều lần
+$ # mỗi lượt) hoặc 503 (Google quá tải) thì chờ 60 s (hết một cửa sổ quota) rồi hỏi lại, tối đa 4 lần
+$ ask() { local sid out i; for i in 1 2 3 4; do sid=$(kagent agent session create --agent "$1" -o json | jq -r '.session.id'); out=$(kagent agent invoke --session "$sid" --task "$2" 2>&1); del "$sid"; printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ cms() { kubectl -n lab24 get configmaps -o name | grep cau-hinh | tr '\n' ' '; echo; }
+[exit=0  0.0s]
+$ actors() { kubectl ate get actors --atespace kagent 2>/dev/null | awk 'NR == 1 || /lab24/'; }
+[exit=0  0.0s]
+$ # --- client A2A qua gRPC ---
+$ # a2a <json> [hitl]: gửi SendMessage (thêm header extension nếu có tham số 2), lưu phản hồi, in tóm tắt
+$ a2a() { local h=(-H 'A2A-Version: 1.0'); [ -n "$2" ] && h+=(-H "A2A-Extensions: $HX")
+$   grpcurl -plaintext "${h[@]}" -d "$1" localhost:8083 lf.a2a.v1.A2AService/SendMessage >| $B/last.json; xem; }
+[exit=0  0.0s]
+$ # xem: tóm tắt $B/last.json — task, Session (ctx), trạng thái, text, payload HITL
+$ xem() { jq -c --arg x "$HX" '(.task // .) | {task: .id, ctx: .contextId, state: .status.state, text: ([.status.message.parts[]?.text] | join(" ") | .[0:300]), hitl: .status.message.metadata[$x]}' $B/last.json; }
+[exit=0  0.0s]
+$ # gui1 <agent> "<tin nhan>" [hitl]: mở Session mới
+$ gui1() { a2a "$(jq -nc --arg t "kagent/$1" --arg id "$(uuidgen)" --arg m "$2" --arg x "$HX" --arg e "${3:-}" '{tenant: $t, message: {messageId: $id, role: "ROLE_USER", parts: [{text: $m}]}} | if $e != "" then .message.extensions = [$x] else . end')" "${3:-}"; }
+[exit=0  0.0s]
+$ # gui <agent> "<tin nhan>" [hitl]: như gui1; task FAILED vì 429/503 (quota free tier, Google quá tải) thì xoá Session đó,
+$ # chờ 60 s rồi gửi lại (tối đa 4 lần)
+$ gui() { local i; for i in 1 2 3 4; do gui1 "$@"; jq -e '(.task // .) | .status.state == "TASK_STATE_FAILED" and ([.status.message.parts[]?.text] | join(" ") | test("Error (429|503)"))' $B/last.json >/dev/null || return 0; del "$(ctx)"; echo "(Gemini 429/503 - cho 60 s roi gui lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ # tiep <agent> '<payload>': trả lời task đang chờ trong $B/last.json (cùng taskId, contextId)
+$ tiep() { a2a "$(jq -c --arg t "kagent/$1" --arg id "$(uuidgen)" --arg x "$HX" --argjson p "$2" '(.task // .) as $k | {tenant: $t, message: {messageId: $id, role: "ROLE_USER", taskId: $k.id, contextId: $k.contextId, extensions: [$x], metadata: {($x): $p}, parts: [{text: "response"}]}}' $B/last.json)" hitl; }
+[exit=0  0.0s]
+$ # duyet <agent> true|false ["ly do"]: quyết định mọi tool trong yêu cầu (dùng nested.tools nếu có)
+$ duyet() { tiep "$1" "$(jq -c --arg x "$HX" --argjson ok "$2" --arg r "${3:-}" '{type: "tool_approval_response", approvals: [(.task // .).status.message.metadata[$x] | (.nested.tools // .tools)[] | {id, approved: $ok} + (if $r != "" then {rejection_reason: $r} else {} end)]}' $B/last.json)"; }
+[exit=0  0.0s]
+$ # chon <agent> "<dap an>": trả lời ask_user_request
+$ chon() { tiep "$1" "$(jq -c --arg x "$HX" --arg a "$2" '{type: "ask_user_response", id: (.task // .).status.message.metadata[$x].id, answers: [{answer: [$a]}]}' $B/last.json)"; }
+[exit=0  0.0s]
+$ ctx() { jq -r '(.task // .).contextId' $B/last.json; }      # Session ID của phản hồi gần nhất
+[exit=0  0.0s]
+
+########## [khoi 3, dong 89] A — Tạo đối tượng và agent
+$ kubectl apply -f $M/01-doi-tuong.yaml -f $M/02-agents.yaml
+namespace/lab24 created
+configmap/cau-hinh-cu-1 created
+configmap/cau-hinh-cu-2 created
+configmap/cau-hinh-cu-3 created
+agent.api.kagent.dev/lab24-ops created
+agent.api.kagent.dev/lab24-hoi created
+agenttemplate.api.kagent.dev/lab24-don-dep created
+agent.api.kagent.dev/lab24-cha created
+[exit=0  0.2s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab24-ops agents.api.kagent.dev/lab24-hoi agents.api.kagent.dev/lab24-cha --timeout=300s
+agent.api.kagent.dev/lab24-ops condition met
+agent.api.kagent.dev/lab24-hoi condition met
+agent.api.kagent.dev/lab24-cha condition met
+[exit=0  9.1s]
+$ cms
+configmap/cau-hinh-cu-1 configmap/cau-hinh-cu-2 configmap/cau-hinh-cu-3 
+[exit=0  0.0s]
+$ grpcurl -plaintext -H 'A2A-Version: 1.0' -d '{"tenant":"kagent/lab24-ops"}' localhost:8083 lf.a2a.v1.A2AService/GetExtendedAgentCard | jq '.capabilities.extensions'
+[
+  {
+    "uri": "https://kagent.dev/extensions/hitl/v1",
+    "description": "Human approval and user input",
+    "params": {}
+  },
+  {
+    "uri": "https://kagent.dev/extensions/usage/v1",
+    "description": "Task-lifetime token usage",
+    "params": {}
+  }
+]
+[exit=0  0.0s]
+
+########## [khoi 4, dong 99] B — Client không bật extension
+$ ask lab24-ops "Delete the configmap cau-hinh-cu-1 in namespace lab24."
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 11h38m11.071338308s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:41891s]]
+Error: session task 01a228f8-91c0-701c-9226-57b6feb918b5 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)
+Input required to continue this Session.
+[exit=0  66.6s]
+$ cms
+configmap/cau-hinh-cu-1 configmap/cau-hinh-cu-2 configmap/cau-hinh-cu-3 
+[exit=0  0.1s]
+$ gui lab24-ops "Delete the configmap cau-hinh-cu-1 in namespace lab24."
+{"task":"01a228f9-95be-7e6f-aa97-e8fa1c8aa745","ctx":"01a228f9-94b7-7267-b51a-33a8d00d71c9","state":"TASK_STATE_INPUT_REQUIRED","text":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","hitl":null}
+[exit=0  1.2s]
+$ cms
+configmap/cau-hinh-cu-1 configmap/cau-hinh-cu-2 configmap/cau-hinh-cu-3 
+[exit=0  0.1s]
+$ del $(ctx)
+[exit=0  0.1s]
+
+########## [khoi 5, dong 114] C — Duyệt
+$ gui lab24-ops "Delete the configmap cau-hinh-cu-1 in namespace lab24." hitl
+{"task":"01a228f9-9afc-73d8-9946-5c5293e8c17c","ctx":"01a228f9-9a21-7930-b8f2-9b25c43e4eeb","state":"TASK_STATE_INPUT_REQUIRED","text":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","hitl":{"hint":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","tools":[{"args":{"namespace":"lab24","resource_name":"cau-hinh-cu-1","resource_type":"configmap"},"call_id":"call_2561515044434601507","id":"adk-91041fe5-b287-496d-be76-5f2a38b93ed3","name":"k8s_delete_resource"}],"type":"tool_approval_request"}}
+[exit=0  1.4s]
+$ actors
+ATESPACE   NAME                                           TEMPLATE                        STATE                   WORKER POD   WORKER IPS   VERSION   AGE
+kagent     session-01a228f3-9d80-7658-af8a-23f9ccd13535   kagent/lab24-ops-13c804413f44   ACTOR_STATE_SUSPENDED   <none>                    5         6m33s
+kagent     session-01a228f9-9a21-7930-b8f2-9b25c43e4eeb   kagent/lab24-ops-78c450beb8da   ACTOR_STATE_SUSPENDED   <none>                    5         1s
+[exit=0  0.1s]
+$ duyet lab24-ops true
+{"task":"01a228f9-9afc-73d8-9946-5c5293e8c17c","ctx":"01a228f9-9a21-7930-b8f2-9b25c43e4eeb","state":"TASK_STATE_COMPLETED","text":"","hitl":null}
+[exit=0  1.4s]
+$ cms
+configmap/cau-hinh-cu-2 configmap/cau-hinh-cu-3 
+[exit=0  0.1s]
+$ del $(ctx)
+[exit=0  2.2s]
+
+########## [khoi 6, dong 128] D — Từ chối kèm lý do
+$ gui lab24-ops "Delete the configmap cau-hinh-cu-2 in namespace lab24." hitl
+{"task":"01a228f9-af46-7c5c-97dd-b29c516bb791","ctx":"01a228f9-ae3d-7712-9070-43316e33fbc5","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a228fa-a4d5-70b8-beba-edd4fe9d8013","ctx":"01a228fa-a3e7-7cd6-8f76-7533eaa650e4","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a228fb-9a38-7afb-b8e4-b06de9a8dcd3","ctx":"01a228fb-9951-7414-94f0-5211575a2463","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a228fc-9004-788f-9e30-70c4954ed051","ctx":"01a228fc-8ef8-7826-97a0-a3d4d7f58a30","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+[exit=0  251.5s]
+$ duyet lab24-ops false "Khong xoa: cau-hinh-cu-2 van dang duoc ung dung billing dung."
+jq: error (at .runs/lab24/last.json:48): Cannot iterate over null (null)
+jq: invalid JSON text passed to --argjson
+Use jq --help for help with command-line options,
+or see the jq manpage, or online docs at https://jqlang.org
+ERROR:
+  Code: InvalidArgument
+  Message: failed to convert request: message cannot be nil
+[exit=0  0.0s]
+$ cms
+configmap/cau-hinh-cu-2 configmap/cau-hinh-cu-3 
+[exit=0  0.0s]
+$ del $(ctx)
+khong xoa duoc session 
+[exit=0  10.3s]
+
+########## [khoi 7, dong 138] E — Tool đọc không bị dừng
+$ gui lab24-ops "List the configmaps in namespace lab24." hitl
+{"task":"01a228fd-ae3e-7835-89d3-a025aa19e23f","ctx":"01a228fd-ad54-7785-b463-0850d3953418","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a228fe-a3c1-7723-a686-b1947a0929cc","ctx":"01a228fe-a2bf-70d1-ab41-ce677296d7e2","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a228ff-9947-7859-88b2-65efec54c103","ctx":"01a228ff-9844-7746-90c4-d93d4a33bc5e","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a22900-8eee-764c-b0ae-1aa565b82105","ctx":"01a22900-8e03-71a7-bc84-e87ea2e607eb","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+[exit=0  251.5s]
+$ del $(ctx)
+khong xoa duoc session 01a22900-8e03-71a7-bc84-e87ea2e607eb
+[exit=0  10.3s]
+
+########## [khoi 8, dong 146] F — `ask_user`
+$ gui lab24-hoi "Scale the web deployment to 3 replicas." hitl
+{"task":"01a22901-acd1-7931-b3de-96a430c5418d","ctx":"01a22901-abee-76be-b350-9c3ccbf0f1fc","state":"TASK_STATE_INPUT_REQUIRED","text":"Which environment?","hitl":{"id":"adk-1bd111f3-e168-4764-b824-2b8648968a65","questions":[{"choices":["development","staging","production"],"multiple":false,"question":"Which environment?"}],"type":"ask_user_request"}}
+[exit=0  2.0s]
+$ chon lab24-hoi staging
+{"task":"01a22901-acd1-7931-b3de-96a430c5418d","ctx":"01a22901-abee-76be-b350-9c3ccbf0f1fc","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+[exit=0  0.9s]
+$ del $(ctx)
+[exit=0  2.2s]
+$ ask lab24-hoi "Scale the web deployment to 3 replicas."
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 11h28m9.219011024s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:41289s]]
+Error: session task 01a22901-c11f-7a9f-ae0a-f754388d0fee ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 11h27m6.350466336s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:41226s]]
+Error: session task 01a22902-b6a5-7c5a-b27e-ff2624e4f9d3 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 11h26m2.57282519s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:41162s]]
+Error: session task 01a22903-ac59-7cc9-b599-b6d0b642c5cf ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 11h24m59.676234639s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:41099s]]
+Error: session task 01a22904-a58b-76b1-86b1-b5f9e5258a58 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+[exit=0  252.4s]
+
+########## [khoi 9, dong 159] G — Pause của subagent
+$ gui lab24-cha "Delete the configmap cau-hinh-cu-3 in namespace lab24." hitl
+{"task":"01a22905-9adf-78b0-9aac-d85e86f3784b","ctx":"01a22905-99b8-7ec3-8df3-523a9af26e59","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a22906-936e-70b6-8e8e-a24337e886ef","ctx":"01a22906-9269-7809-88c0-0cb47cd02cd4","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a22907-8d67-731e-b9c9-24bff0f8d1be","ctx":"01a22907-8c7d-777e-81d1-62fb7f3af301","state":"TASK_STATE_INPUT_REQUIRED","text":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","hitl":{"hint":"Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload. (k8s_delete_resource)","tools":[{"args":{"namespace":"lab24","resource_name":"cau-hinh-cu-3","resource_type":"configmap"},"call_id":"call_6529359959271386316","id":"adk-dbaf1f3d-6d7e-4e00-9bc5-33252cb7afd7","name":"k8s_delete_resource"}],"type":"tool_approval_request"}}
+[exit=0  129.9s]
+$ jq --arg x "$HX" '(.task // .).status.message.metadata[$x].nested | {subagent_name, task_id, tools: [.tools[]?.name]}' $B/last.json
+{
+  "subagent_name": null,
+  "task_id": null,
+  "tools": []
+}
+[exit=0  0.0s]
+$ duyet lab24-cha false "Chi thu nested, khong xoa."
+{"task":"01a22907-8d67-731e-b9c9-24bff0f8d1be","ctx":"01a22907-8c7d-777e-81d1-62fb7f3af301","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+[exit=0  0.8s]
+$ cms
+configmap/cau-hinh-cu-2 configmap/cau-hinh-cu-3 
+[exit=0  0.1s]
+$ del $(ctx)
+[exit=0  2.2s]
+
+########## [khoi 10, dong 177] I — Tắt `ask_user` toàn cục
+$ R=$(kubectl -n kagent get agents.api.kagent.dev lab24-hoi -o jsonpath='{.status.latestSuccessfulRevision}')
+[exit=0  0.1s]
+$ helm upgrade kagent $C --version 1.0.1 -n kagent --reuse-values --set config.runtimeDefaults.builtinTools.disableAskUser=true
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+Release "kagent" has been upgraded. Happy Helming!
+NAME: kagent
+LAST DEPLOYED: Mon Nov 30 03:38:17 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 20
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+################################################################################
+#                            KAGENT DEPLOYED                                  #
+################################################################################
+
+Kagent has been successfully deployed to namespace: kagent
+
+ACCESSING THE UI:
+  1. Forward the UI service port:
+     kubectl -n kagent port-forward service/kagent-ui 8080:8080
+
+  2. Open your browser and visit:
+     http://localhost:8080
+
+ACCESSING THE CONTROLLER:
+  kubectl -n kagent port-forward service/kagent-controller 8083:8083
+
+  API and gateway URL: http://localhost:8083
+
+The controller port serves native gRPC, gRPC-Web, A2A, MCP, and health.
+
+DEPLOYED COMPONENTS:
+  - Controller: kagent-controller (manages Kubernetes resources)
+  - Engine: kagent-engine (AI agent runtime)
+  - UI: kagent-ui (web interface)
+ENABLED TOOLS:
+  - Tool Server: Kagent's Built-in tools
+
+USEFUL COMMANDS:
+  # View all kagent resources
+  kubectl -n kagent get agents,agenttemplates,harnesses,modelconfigs,remotemcpservers
+
+  # Get agent templates and harnesses
+  kubectl -n kagent get agents,agenttemplates,harnesses
+
+  # View logs
+  kubectl -n kagent logs -l app.kubernetes.io/name=kagent -f
+
+TROUBLESHOOTING:
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+[exit=0  2.6s]
+$ kubectl -n kagent rollout status deploy/kagent-controller --timeout=300s
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-controller" successfully rolled out
+[exit=0  16.0s]
+(theo README: chay lai port-forward o Terminal 1)
+
+########## [khoi 11, dong 183] I — Tắt `ask_user` toàn cục
+$ for i in $(seq 60); do [ "$(kubectl -n kagent get agents.api.kagent.dev lab24-hoi -o jsonpath='{.status.latestSuccessfulRevision}')" != "$R" ] && break; sleep 5; done; echo "revision: $R -> $(kubectl -n kagent get agents.api.kagent.dev lab24-hoi -o jsonpath='{.status.latestSuccessfulRevision}')"
+revision: b8635df76457ffd5acdc6ece0a43840ad32ebe2f67a7fbf7768adb167b1b44dd -> 4c58f49d8fa2a612a107e2fd5c5be68960b7c1b319b87a6db62988c00cb589e0
+[exit=0  20.4s]
+$ ask lab24-hoi "List the exact names of every tool you can call, one per line, nothing else."
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 11h21m0.654821441s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40860s]]
+Error: session task 01a22908-4b2a-7c35-ae65-e8f81ce33c0a ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 11h19m57.771961017s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40797s]]
+Error: session task 01a22909-40d4-7566-a62c-5d7a55feb332 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 11h18m56.854679937s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40736s]]
+Error: session task 01a2290a-2eb9-7c5f-bbc9-d48025a72c47 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 11h17m53.926059286s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40673s]]
+Error: session task 01a2290b-247b-73c3-8f58-f0cd77a2e670 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+[exit=0  249.6s]
+$ gui lab24-hoi "Scale the web deployment to 3 replicas." hitl; del $(ctx)
+{"task":"01a2290c-1a4e-732e-805d-18c9e849cb7d","ctx":"01a2290c-194b-7665-8297-d0ddd2a07b3f","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a2290d-0fc4-7290-afe2-fa97c43eeb1e","ctx":"01a2290d-0ea4-7880-b611-53fafc77d07b","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a2290e-0517-78e4-9be5-457468f781f9","ctx":"01a2290e-042e-77a3-b47d-b99c4f726dfb","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a2290e-fa9d-7cb6-92d9-8bcfd5b95877","ctx":"01a2290e-f96c-7263-8020-3ae4d83c6f1e","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+khong xoa duoc session 01a2290e-f96c-7263-8020-3ae4d83c6f1e
+[exit=0  261.7s]
+$ gui lab24-ops "Delete the configmap cau-hinh-cu-3 in namespace lab24." hitl
+{"task":"01a22910-1869-78bb-a8fc-572610ed0e43","ctx":"01a22910-1735-774d-8767-7822939a043a","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a22911-0e70-759d-943c-83d4d2c6260a","ctx":"01a22911-0d45-745b-9598-2a99daad163d","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a22912-0428-71ae-a93a-ab4ee9001d17","ctx":"01a22912-0342-7529-b05f-972a43f1834f","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+{"task":"01a22912-f9c8-762c-b911-ed40ea9b9a56","ctx":"01a22912-f8e0-7549-93ec-5546cd3c7093","state":"TASK_STATE_FAILED","text":"agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metri","hitl":null}
+(Gemini 429/503 - cho 60 s roi gui lai)
+[exit=0  251.7s]
+$ duyet lab24-ops false "Chi thu, khong xoa."; del $(ctx)
+jq: error (at .runs/lab24/last.json:48): Cannot iterate over null (null)
+jq: invalid JSON text passed to --argjson
+Use jq --help for help with command-line options,
+or see the jq manpage, or online docs at https://jqlang.org
+ERROR:
+  Code: InvalidArgument
+  Message: failed to convert request: message cannot be nil
+khong xoa duoc session 
+[exit=0  10.3s]
+
+########## [khoi 12, dong 194] Trả cấu hình về mặc định
+$ source .env && ./scripts/kagent-setup.sh
+
+==> Tao namespace kagent va podcertificate-controller-system
+
+==> Kiem tra user.max_user_namespaces tren cac node (gVisor can > 0)
+  talos-6db-877: user.max_user_namespaces=11255
+  talos-aoa-pf2: user.max_user_namespaces=11255
+
+==> Tao mat khau Postgres (giu nguyen neu da co)
+
+==> Trien khai Postgres (pgvector/pgvector:pg16, PVC 2Gi)
+service/kagent-postgres unchanged
+statefulset.apps/kagent-postgres configured
+
+==> Cho Postgres san sang (toi da 300s)
+partitioned roll out complete: 1 new pods have been updated...
+
+==> Cai CRD: kagent-crds va substrate-crds (phien ban 1.0.1 / 1.0.0)
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent-crds:1.0.1
+Digest: sha256:6fda1c3d10ebc67b7e38dc8361700aebbe5ee73fcc205c5fd2cc2de9e1b85eeb
+Release "kagent-crds" has been upgraded. Happy Helming!
+NAME: kagent-crds
+LAST DEPLOYED: Mon Nov 30 03:52:00 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 7
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-crds:1.0.0
+Digest: sha256:2d1b331c4774dcb88d2d5ebcb017b294a43b4bfb5abeca719534bbc73c14c8d4
+Release "substrate-crds" has been upgraded. Happy Helming!
+NAME: substrate-crds
+LAST DEPLOYED: Mon Nov 30 03:52:02 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 7
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+
+==> Chuan bi kubectl-ate v1.0.0 (kiem tra sha256)
+  dung lai $HOME/bin/kubectl-ate (khop sha256 cua v1.0.0)
+
+==> Tao cac signer pool (bo qua pool da ton tai)
+
+==> Cau hinh xac thuc cho Agent Substrate API
+  issuer: https://192.168.1.201:6443
+  loai issuer: in-cluster (doi bang ISSUER_TYPE=in-cluster|external neu sai)
+
+==> Cai PodCertificate controller (substrate-podcert)
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-podcert:1.0.0
+Digest: sha256:b21ec973ad28c9a417ce7167269bdf403a338ce96ff72cd422b5da987f9247cd
+I1130 03:52:06.544377  550078 warnings.go:107] "Warning: would violate PodSecurity \"restricted:latest\": seccompProfile (pod or container \"controller\" must set securityContext.seccompProfile.type to \"RuntimeDefault\" or \"Localhost\")"
+Release "substrate-podcert" has been upgraded. Happy Helming!
+NAME: substrate-podcert
+LAST DEPLOYED: Mon Nov 30 03:52:06 2026
+NAMESPACE: podcertificate-controller-system
+STATUS: deployed
+REVISION: 7
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+
+==> Chay setup.sql chinh thuc cua kagent (schema kagent)
+psql:<stdin>:118: NOTICE:  role "kagent_owner_user" has already been granted membership in role "kagent_owner" by role "kagent"
+psql:<stdin>:118: NOTICE:  role "kagent_readwrite_user" has already been granted membership in role "kagent_readwrite" by role "kagent"
+DO
+
+==> Chay setup.sql chinh thuc cua Agent Substrate (schema substrate)
+psql:<stdin>:89: NOTICE:  role "substrate_owner_user" has already been granted membership in role "substrate_owner" by role "kagent"
+psql:<stdin>:89: NOTICE:  role "substrate_readwrite_user" has already been granted membership in role "substrate_readwrite" by role "kagent"
+DO
+
+==> Tao extension pgvector cho memory dai han (schema extensions)
+psql:<stdin>:1: NOTICE:  schema "extensions" already exists, skipping
+psql:<stdin>:2: NOTICE:  extension "vector" already exists, skipping
+
+==> Tao Secret ket noi database (kagent va substrate)
+
+==> Noi long PodSecurity cho namespace ate-system (enforce=privileged) de atelet dung duoc hostPath
+
+==> Tao thong tin dang nhap object store (rustfs local, khong phai AWS)
+
+==> Cai atelet (release phai ten dung 'substrate-atelet')
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-atelet:1.0.0
+Digest: sha256:d1f92b24afe45c34b87f56446fb450f46c3e13869951df475867c7096ddf403f
+Release "substrate-atelet" has been upgraded. Happy Helming!
+NAME: substrate-atelet
+LAST DEPLOYED: Mon Nov 30 03:52:10 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 7
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+daemon set "atelet" successfully rolled out
+
+==> Cai Substrate control plane + data plane (release phai ten dung 'substrate')
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate:1.0.0
+Digest: sha256:2098ad8f79e8d00ffe5647286745ed1bf65531ce0b930175d83c8645345ac546
+Release "substrate" has been upgraded. Happy Helming!
+NAME: substrate
+LAST DEPLOYED: Mon Nov 30 03:52:12 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 7
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+substrate v1.0.0 installed with mTLS and PostgreSQL
+
+REQUIRED Kubernetes feature gates:
+  - ClusterTrustBundle
+  - ClusterTrustBundleProjection
+  - PodCertificateRequest
+The certificates.k8s.io/v1beta1 API must also be enabled.
+NAME                                       READY   STATUS      RESTARTS   AGE
+ate-api-server-c7b54958-7f6qx              2/2     Running     0          117m
+ate-api-server-c7b54958-v5qtg              2/2     Running     0          117m
+ate-controller-84d4d99bbb-9jx5d            1/1     Running     0          117m
+ate-idp-server-85cfb75cfb-fmzcm            1/1     Running     0          117m
+ate-idp-server-85cfb75cfb-x7mpl            1/1     Running     0          117m
+atelet-plccg                               2/2     Running     0          117m
+atelet-wkpjh                               2/2     Running     0          117m
+atenet-egress-787d98dc77-8lh2m             1/1     Running     0          117m
+atenet-router-556c5ff957-m2rfb             1/1     Running     0          117m
+k8s-credential-provider-6946fd687c-ss64w   1/1     Running     0          117m
+rustfs-545745bdf6-qzm2s                    1/1     Running     0          117m
+rustfs-bucket-init-4xmwg                   0/1     Completed   0          117m
+
+==> Tao Secret API key cho provider gemini
+
+==> Xac dinh guest image cho Sandbox
+  guestImage: ghcr.io/kagent-dev/kagent/sandbox-guest@sha256:16e84a2285119ce02cc6ba45ea7f68181eb1527335de85477614fb9a6b5ecf03
+
+==> Cai kagent 1.0.1 (values: scripts/values/kagent.yaml)
+  provider: gemini | harnesses: bat | memory (vectorEnabled): true | grpcReflection: bat
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+Release "kagent" has been upgraded. Happy Helming!
+NAME: kagent
+LAST DEPLOYED: Mon Nov 30 03:52:16 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 21
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+################################################################################
+#                            KAGENT DEPLOYED                                  #
+################################################################################
+
+Kagent has been successfully deployed to namespace: kagent
+
+ACCESSING THE UI:
+  1. Forward the UI service port:
+     kubectl -n kagent port-forward service/kagent-ui 8080:8080
+
+  2. Open your browser and visit:
+     http://localhost:8080
+
+ACCESSING THE CONTROLLER:
+  kubectl -n kagent port-forward service/kagent-controller 8083:8083
+
+  API and gateway URL: http://localhost:8083
+
+The controller port serves native gRPC, gRPC-Web, A2A, MCP, and health.
+
+DEPLOYED COMPONENTS:
+  - Controller: kagent-controller (manages Kubernetes resources)
+  - Engine: kagent-engine (AI agent runtime)
+  - UI: kagent-ui (web interface)
+ENABLED TOOLS:
+  - Tool Server: Kagent's Built-in tools
+
+USEFUL COMMANDS:
+  # View all kagent resources
+  kubectl -n kagent get agents,agenttemplates,harnesses,modelconfigs,remotemcpservers
+
+  # Get agent templates and harnesses
+  kubectl -n kagent get agents,agenttemplates,harnesses
+
+  # View logs
+  kubectl -n kagent logs -l app.kubernetes.io/name=kagent -f
+
+TROUBLESHOOTING:
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+
+==> Cho controller san sang (toi da 300s)
+Waiting for deployment "kagent-controller" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "kagent-controller" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-controller" successfully rolled out
+
+==> kagent CLI v1.0.1 da co trong $HOME/bin - khong tai lai
+
+==> Cai kubectl-ate v1.0.0 (da kiem tra sha256) vao $HOME/bin
+  kubectl-ate installed into /home/nam/bin/kubectl-ate (dung: kubectl ate ...)
+
+==> Kiem tra (tai lieu muc 4)
+NAME                                 READY   STATUS      RESTARTS   AGE
+kagent-controller-6fc9bd45ff-2lsjh   1/1     Running     0          16s
+kagent-controller-fddd4598-lm5p5     0/1     Completed   0          14m
+kagent-default-679c58c6cb-l8gvg      1/1     Running     0          117m
+kagent-postgres-0                    1/1     Running     0          118m
+kagent-tools-5b7c6fbcc5-fd6vr        1/1     Running     0          59m
+kagent-ui-5999c9c797-v86kw           1/1     Running     0          117m
+NAME                                       READY   STATUS      RESTARTS   AGE
+ate-api-server-c7b54958-7f6qx              2/2     Running     0          117m
+ate-api-server-c7b54958-v5qtg              2/2     Running     0          117m
+ate-controller-84d4d99bbb-9jx5d            1/1     Running     0          117m
+ate-idp-server-85cfb75cfb-fmzcm            1/1     Running     0          117m
+ate-idp-server-85cfb75cfb-x7mpl            1/1     Running     0          117m
+atelet-plccg                               2/2     Running     0          118m
+atelet-wkpjh                               2/2     Running     0          118m
+atenet-egress-787d98dc77-8lh2m             1/1     Running     0          117m
+atenet-router-556c5ff957-m2rfb             1/1     Running     0          117m
+k8s-credential-provider-6946fd687c-ss64w   1/1     Running     0          117m
+rustfs-545745bdf6-qzm2s                    1/1     Running     0          117m
+rustfs-bucket-init-4xmwg                   0/1     Completed   0          117m
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   1         1          1       gvisor-default   True       117m
+NAME                                    AGE
+harness.api.kagent.dev/claude-default   117m
+harness.api.kagent.dev/codex-default    117m
+harness.api.kagent.dev/kagent-default   117m
+
+NAME                                              PROVIDER   MODEL
+modelconfig.api.kagent.dev/default-model-config   Gemini     gemini-3.5-flash-lite
+
+Ky vong: moi pod Running (rustfs-bucket-init la Completed); WorkerPool kagent-default co 1 replica ready;
+co Harness kagent-default / codex-default / claude-default; ModelConfig default-model-config dung gemini.
+Luu y: Gemini chi chay tren harness kagent (va byo) - Agent dung codex-default/claude-default
+voi ModelConfig Gemini se bao Compatible=False.
+
+Mo giao dien:
+  kubectl -n kagent port-forward svc/kagent-ui 8082:8080   ->  http://localhost:8082
+
+Kiem tra: ./scripts/kagent-verify.sh
+Xoa het:  ./scripts/kagent-cleanup.sh
+[exit=0  42.9s]
+(theo README: chay lai port-forward o Terminal 1)
+
+########## [khoi 13, dong 249] Dọn dẹp
+$ kagent agent session list          # còn Session nào thì: del <ID>
++--------------------------------------+------------------+-------+----------------------+
+| ID                                   | AGENT            | STATE | CREATED              |
++--------------------------------------+------------------+-------+----------------------+
+| 01a228f3-9d80-7658-af8a-23f9ccd13535 | kagent/lab24-ops | READY | 2026-11-29T20:16:23Z |
++--------------------------------------+------------------+-------+----------------------+
+[exit=0  0.1s]
+$ kubectl delete -f $M/02-agents.yaml -f $M/01-doi-tuong.yaml --ignore-not-found
+agent.api.kagent.dev "lab24-ops" deleted from kagent namespace
+agent.api.kagent.dev "lab24-hoi" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab24-don-dep" deleted from kagent namespace
+agent.api.kagent.dev "lab24-cha" deleted from kagent namespace
+namespace "lab24" deleted
+configmap "cau-hinh-cu-2" deleted from lab24 namespace
+configmap "cau-hinh-cu-3" deleted from lab24 namespace
+[exit=0  5.4s]
+$ rm -rf $B
+[exit=0  0.0s]
+$ # Nếu chưa trả cấu hình về: source .env && ./scripts/kagent-setup.sh
+$ # Đóng port-forward ở terminal 1 (và terminal 3 nếu mở UI)
+=== lab-check xong: 2026-11-30 03:52:44

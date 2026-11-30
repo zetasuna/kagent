@@ -1,0 +1,246 @@
+# Lab 30 — vong2 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 08:41:15 · labs/30-suspend-checkpoint-fork/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 37] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 41] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ export PATH=$PWD/.runs/grpcurl:$PATH      # grpcurl tải ở lab 14 (vô hại nếu đã cài bằng dnf)
+[exit=0  0.0s]
+$ M=labs/30-suspend-checkpoint-fork/manifests
+[exit=0  0.0s]
+$ B=.runs/lab30; mkdir -p $B
+[exit=0  0.0s]
+$ ms() { date +%s%3N; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ moi() { kagent agent session create --agent "$1" -o json | jq -r '.session.id'; }
+[exit=0  0.0s]
+$ # noi $S "cau hoi": hỏi tiếp trong Session có sẵn; gặp 429/503 thì chờ 60 s rồi hỏi lại (tối đa 4 lần)
+$ noi() { local out i; for i in 1 2 3 4; do out=$(kagent agent invoke --session "$1" --task "$2" 2>&1); printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ # noi_j: như noi, nhưng lưu task ID của lượt vào $B/task (cho checkpoint); lượt FAILED (429/503, Google chậm) thì chờ 60 s,
+$ # gửi lại (tối đa 4 lần) — checkpoint phải đặt ở một lượt thành công
+$ noi_j() { local i; for i in 1 2 3 4; do kagent agent invoke --session "$1" --task "$2" -o json >| $B/last.json 2>/dev/null
+$   [ "$(jq -r '.task.status.state' $B/last.json 2>/dev/null)" = "TASK_STATE_COMPLETED" ] && break; echo "(luot FAILED - cho 60 s roi gui lai)"; sleep 60; done
+$   jq -r '[.task.artifacts[]?.parts[]?.text // empty] | join("") | if . == "" then "(khong co text)" else . end' $B/last.json; jq -r '.task.id' $B/last.json >| $B/task; }
+[exit=0  0.0s]
+$ # actor <sid>: trạng thái, Worker đang giữ Actor, VERSION
+$ actor() { kubectl ate get actor --atespace kagent 2>/dev/null | awk -v n="session-$1" '$2 == n {print $4, $5, "version=" $(NF-1)}'; }
+[exit=0  0.0s]
+$ # chu_ky <sid>: thời gian restore/checkpoint của Actor, lấy từ log worker
+$ chu_ky() { kubectl -n kagent logs -l ate.dev/worker-pool=kagent-default --tail=-1 --all-containers 2>/dev/null \
+$   | jq -cR --arg a "session-$1" 'fromjson? | objects | select(.labels["ate.actor.name"] == $a and .labels["ate.actor.container.name"] == null) | {time, message}' \
+$   | tee $B/$1.records | jq -s -r -f labs/30-suspend-checkpoint-fork/do-tre.jq; }
+[exit=0  0.0s]
+$ # CheckpointService (gRPC)
+$ ck() { grpcurl -plaintext -d "$(jq -nc --arg s "$1" --arg t "$2" --arg r "$(uuidgen)" '{sessionId: $s, expectedHeadTaskId: $t, requestId: $r}')" localhost:8083 kagent.api.v1.CheckpointService/CreateCheckpoint; }
+[exit=0  0.0s]
+$ ck_list() { grpcurl -plaintext -d '{"sessionId":"'"$1"'"}' localhost:8083 kagent.api.v1.CheckpointService/ListCheckpoints | jq -c '.checkpoints[]? | {id, headTaskId, state, name}'; }
+[exit=0  0.0s]
+$ ck_del() { grpcurl -plaintext -d '{"checkpointId":"'"$1"'"}' localhost:8083 kagent.api.v1.CheckpointService/DeleteCheckpoint; }
+[exit=0  0.0s]
+$ fork_s() { grpcurl -plaintext -d "$(jq -nc --arg c "$1" --arg r "$(uuidgen)" '{checkpointId: $c, requestId: $r}')" localhost:8083 kagent.api.v1.CheckpointService/ForkSession; }
+[exit=0  0.0s]
+$ tags() { kubectl ate get tag --atespace kagent 2>/dev/null; }
+[exit=0  0.0s]
+
+########## [khoi 3, dong 74] A — Session mới: Actor chưa chạy
+$ kubectl apply -f $M/01-agent.yaml
+agent.api.kagent.dev/lab30-agent created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab30-agent --timeout=300s
+agent.api.kagent.dev/lab30-agent condition met
+[exit=0  10.0s]
+$ S=$(moi lab30-agent); echo "S=$S"
+S=01a22a1d-3d0e-70ab-b476-fdf75f4a7e4a
+[exit=0  0.1s]
+$ actor $S
+ACTOR_STATE_SUSPENDED <none> version=1
+[exit=0  0.1s]
+$ kagent agent session list
++--------------------------------------+--------------------+-------+----------------------+
+| ID                                   | AGENT              | STATE | CREATED              |
++--------------------------------------+--------------------+-------+----------------------+
+| 01a22a1d-3d0e-70ab-b476-fdf75f4a7e4a | kagent/lab30-agent | READY | 2026-11-30T01:41:28Z |
++--------------------------------------+--------------------+-------+----------------------+
+[exit=0  0.1s]
+
+########## [khoi 4, dong 85] B — Suspend giữa các lượt
+$ ( noi $S 'Run with bash: for i in 1 2 3 4 5; do echo $i; sleep 1; done' >| $B/b.out 2>&1 & )
+[exit=0  0.0s]
+$ for i in 1 2 3 4 5 6 7; do actor $S; sleep 1; done
+ACTOR_STATE_SUSPENDED <none> version=1
+ACTOR_STATE_RUNNING kagent/kagent-default-679c58c6cb-xmr5j version=3
+ACTOR_STATE_RUNNING kagent/kagent-default-679c58c6cb-xmr5j version=3
+ACTOR_STATE_RUNNING kagent/kagent-default-679c58c6cb-xmr5j version=3
+ACTOR_STATE_RUNNING kagent/kagent-default-679c58c6cb-xmr5j version=3
+ACTOR_STATE_RUNNING kagent/kagent-default-679c58c6cb-xmr5j version=3
+ACTOR_STATE_RUNNING kagent/kagent-default-679c58c6cb-xmr5j version=3
+[exit=0  7.7s]
+$ sleep 5; actor $S; sed -n '1,40p' $B/b.out           # không dùng cat: máy này alias cat=bat (có pager)
+ACTOR_STATE_SUSPENDED <none> version=5
+1
+2
+3
+4
+5
+[exit=0  5.1s]
+$ kagent agent session list
++--------------------------------------+--------------------+-------+----------------------+
+| ID                                   | AGENT              | STATE | CREATED              |
++--------------------------------------+--------------------+-------+----------------------+
+| 01a22a1d-3d0e-70ab-b476-fdf75f4a7e4a | kagent/lab30-agent | READY | 2026-11-30T01:41:28Z |
++--------------------------------------+--------------------+-------+----------------------+
+[exit=0  0.1s]
+
+########## [khoi 5, dong 96] C — Resume khôi phục gì
+$ noi $S 'Run with bash: echo ben > /data/workspace/ben.txt; echo tam > /tmp/tam.txt; (echo goc > /root/goc.txt) 2>&1; cat /proc/uptime; ls /data'
+agent run failed: Error 503, Message: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later., Status: UNAVAILABLE, Details: []
+Error: session task 01a22a1d-7126-7085-a61f-b5f8798dac03 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+bash: line 1: /root/goc.txt: Permission denied
+1.29 0.00
+kagent
+sessions.db
+workspace
+[exit=0  66.2s]
+$ sleep 5; actor $S
+ACTOR_STATE_SUSPENDED <none> version=13
+[exit=0  5.1s]
+$ noi $S 'Run with bash: cat /data/workspace/ben.txt /tmp/tam.txt /root/goc.txt 2>&1; cat /proc/uptime'
+ben
+cat: can't open '/tmp/tam.txt': No such file or directory
+cat: can't open '/root/goc.txt': Permission denied
+1.82 0.00
+[exit=0  6.0s]
+
+########## [khoi 6, dong 106] D — Độ trễ restore và checkpoint
+$ t=$(ms); for i in $(seq 20); do noi $S "Reply with just: OK $i" >/dev/null; done; echo "20 luot: trung binh $(( ($(ms) - t) / 20 )) ms/luot (phia client)"
+20 luot: trung binh 9352 ms/luot (phia client)
+[exit=0  187.1s]
+$ chu_ky $S
+restore (ms):    n=25 p50=170 p95=184 max=193 | 172 182 159 168 161 178 179 174 181 193 179 183 188 160 160 184 147 168 170 163 161 168 162 180 155
+checkpoint (ms): n=25 p50=55 p95=62 max=64 | 55 46 49 50 64 59 50 46 47 62 54 59 56 52 52 54 52 61 55 57 57 59 62 52 63
+[exit=0  0.2s]
+
+########## [khoi 7, dong 114] E — Checkpoint
+$ noi_j $S "Remember the code ALPHA-7. Reply with just: OK"; T1=$(cat $B/task); echo "T1=$T1"
+OK
+T1=01a22a21-7b54-70a5-be10-7fc31bbb40d2
+[exit=0  2.2s]
+$ sleep 3; ck $S $T1 | tee $B/ck.json
+{
+  "checkpoint": {
+    "id": "01a22a21-8e58-7b4c-9c41-f553e0b55abf",
+    "sessionId": "01a22a1d-3d0e-70ab-b476-fdf75f4a7e4a",
+    "headTaskId": "01a22a21-7b54-70a5-be10-7fc31bbb40d2",
+    "historySequence": "5099",
+    "state": "CHECKPOINT_STATE_READY",
+    "createdAt": "2026-11-30T01:46:11.933682257Z",
+    "name": "01a22a1d-3d0e-70ab-b476-fdf75f4a7e4a-01a22a21-7b54-70a5-be10-7fc31bbb40d2"
+  }
+}
+[exit=0  3.1s]
+$ CK=$(jq -r '.checkpoint.id' $B/ck.json); echo "CK=$CK"
+CK=01a22a21-8e58-7b4c-9c41-f553e0b55abf
+[exit=0  0.0s]
+$ ck_list $S
+{"id":"01a22a21-8e58-7b4c-9c41-f553e0b55abf","headTaskId":"01a22a21-7b54-70a5-be10-7fc31bbb40d2","state":"CHECKPOINT_STATE_READY","name":"01a22a1d-3d0e-70ab-b476-fdf75f4a7e4a-01a22a21-7b54-70a5-be10-7fc31bbb40d2"}
+[exit=0  0.0s]
+$ tags
+ATESPACE   NAME                                              SCOPE                 STATE   SNAPSHOT                                                                               FIDELITY                    AGE
+kagent     4498ef0f-9bd8-452f-b67d-ba1ba30d4fc2              TAG_SCOPE_PUBLISHED   Ready   s3://ate-snapshots/kagent/atespaces/kagent/tags/361751d8-f600-48e2-8e0d-0f153b17dd93   SNAPSHOT_FIDELITY_VOLUMES   4m43s
+kagent     checkpoint-01a22a21-8e58-7b4c-9c41-f553e0b55abf   TAG_SCOPE_ATESPACE    Ready   s3://ate-snapshots/kagent/atespaces/kagent/tags/07cda7db-0661-4ec3-a3dd-0e21406f897e   SNAPSHOT_FIDELITY_VOLUMES   0s
+[exit=0  0.1s]
+$ noi_j $S "Now remember the number 99. Reply with just: OK"
+OK
+[exit=0  1.5s]
+$ ck $S $T1
+ERROR:
+  Code: FailedPrecondition
+  Message: reserve Session checkpoint: conversation advanced beyond the expected task: precondition failed
+  Details:
+  1)	{
+    	  "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+    	  "domain": "kagent.dev",
+    	  "reason": "KAGENT_CHECKPOINT_CONVERSATION_ADVANCED"
+    	}
+[exit=73  0.0s]
+
+########## [khoi 8, dong 129] F — Fork
+$ fork_s $CK | tee $B/fork.json; F=$(jq -r '.session.id' $B/fork.json); echo "F=$F"
+{
+  "session": {
+    "id": "01a22a21-955a-79de-9923-dc59c40e5928",
+    "creator": "admin@kagent.dev",
+    "preparedRevision": "0c27047bdc1e648c477a9cc3d8cbd7211e25eb4d9bfcb4a280ade7d73179ffb8",
+    "a2aAuthority": "session-01a22a21-955a-79de-9923-dc59c40e5928.kagent.actors.resources.substrate.ate.dev",
+    "state": "RUNTIME_STATE_READY",
+    "operation": "RUNTIME_OPERATION_NONE",
+    "createdAt": "2026-11-30T01:46:13.727116046Z",
+    "updatedAt": "2026-11-30T01:46:13.877212276Z",
+    "name": "01a22a1d-3d0e-70ab-b476-fdf75f4a7e4a-01a22a21-7b54-70a5-be10-7fc31bbb40d2",
+    "contextId": "01a22a21-955a-79de-9923-dc59c40e5928",
+    "agent": {
+      "ref": {
+        "namespace": "kagent",
+        "name": "lab30-agent"
+      },
+      "uid": "3034c757-d8b6-4f31-9563-f78e31bc8542"
+    }
+  }
+}
+F=01a22a21-955a-79de-9923-dc59c40e5928
+[exit=0  0.2s]
+$ noi $F "What code did I ask you to remember, and what number? Answer briefly."
+ALPHA-7.
+[exit=0  1.3s]
+$ noi $S "What code did I ask you to remember, and what number? Answer briefly."
+The code is ALPHA-7, and the number is 99.
+[exit=0  1.9s]
+$ noi $F 'Run with bash: cat /data/workspace/ben.txt 2>&1; ls /data/workspace'
+ben
+ben.txt
+[exit=0  2.6s]
+$ noi $F "Remember the colour GREEN. Reply with just: OK"
+OK
+[exit=0  1.7s]
+$ noi $S "What colour did I ask you to remember?"
+You did not ask me to remember a colour.
+[exit=0  1.5s]
+
+########## [khoi 9, dong 144] G — Xoá checkpoint
+$ del $F
+[exit=0  0.2s]
+$ ck_del $CK
+{}
+[exit=0  0.1s]
+$ ck_list $S
+[exit=0  0.0s]
+$ tags
+ATESPACE   NAME                                   SCOPE                 STATE   SNAPSHOT                                                                               FIDELITY                    AGE
+kagent     4498ef0f-9bd8-452f-b67d-ba1ba30d4fc2   TAG_SCOPE_PUBLISHED   Ready   s3://ate-snapshots/kagent/atespaces/kagent/tags/361751d8-f600-48e2-8e0d-0f153b17dd93   SNAPSHOT_FIDELITY_VOLUMES   4m54s
+[exit=0  0.1s]
+$ del $S
+[exit=0  0.1s]
+
+########## [khoi 10, dong 203] Dọn dẹp
+$ kagent agent session list          # còn Session nào thì: del <ID>
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ kubectl delete -f $M/01-agent.yaml --ignore-not-found
+agent.api.kagent.dev "lab30-agent" deleted from kagent namespace
+[exit=0  0.1s]
+$ rm -rf $B
+[exit=0  0.0s]
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-11-30 08:46:23

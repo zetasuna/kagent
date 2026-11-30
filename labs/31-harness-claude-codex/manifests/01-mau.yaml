@@ -1,0 +1,80 @@
+# Vật liệu cho lab 31 (chỉ có key Gemini):
+# - ModelConfig Anthropic với key GIẢ: đủ để controller biên dịch agent trên Harness claude, mọi lượt hỏi sẽ lỗi xác thực
+# - ModelConfig OpenAI trỏ endpoint tương thích OpenAI của Gemini (lab 11: codex qua đây lỗi 404 /responses lúc chạy)
+# - RemoteMCPServer SSE, AgentTemplate subagent có tool — để thử ràng buộc của codex/claude
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: lab31-anthropic-gia
+  namespace: kagent
+stringData:
+  ANTHROPIC_API_KEY: sk-ant-key-gia-lab31
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab31-anthropic
+  namespace: kagent
+spec:
+  provider: Anthropic
+  model: claude-sonnet-5
+  apiKeySecret: lab31-anthropic-gia
+  apiKeySecretKey: ANTHROPIC_API_KEY
+  anthropic: {}
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab31-anthropic-header
+  namespace: kagent
+spec:
+  provider: Anthropic
+  model: claude-sonnet-5
+  apiKeySecret: lab31-anthropic-gia
+  apiKeySecretKey: ANTHROPIC_API_KEY
+  anthropic: {}
+  defaultHeaders:
+    X-Lab31: "co-header"
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab31-gemini-qua-openai
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: gemini-3.5-flash-lite
+  apiKeySecret: kagent-gemini
+  apiKeySecretKey: GOOGLE_API_KEY
+  openAI:
+    baseUrl: https://generativelanguage.googleapis.com/v1beta/openai
+    apiFormat: responses
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: RemoteMCPServer
+metadata:
+  name: lab31-sse
+  namespace: kagent
+spec:
+  description: Server khai bao giao thuc SSE (codex chi nhan STREAMABLE_HTTP)
+  url: http://kagent-tools.kagent.svc.cluster.local:8084/sse
+  protocol: SSE
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab31-con-co-tool
+  namespace: kagent
+spec:
+  description: Subagent co tool rieng.
+  modelConfig:
+    name: lab31-anthropic
+  systemPrompt: You look up Kubernetes resources.
+  tools:
+    - mcp:
+        server:
+          kind: RemoteMCPServer
+          name: kagent-tool-server
+        tools:
+          - k8s_get_resources

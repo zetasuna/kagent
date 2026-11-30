@@ -28,7 +28,7 @@ metadata:
   name: lab11-flash
   namespace: kagent
 spec:
-  description: Lab 11 - dung ModelConfig viet tay lab11-gemini-flash (gemini-3.8-flash)
+  description: Lab 11 - dung ModelConfig viet tay lab11-gemini-flash (gemini-3.5-flash)
   modelConfig:
     name: lab11-gemini-flash
   systemPrompt: You are a concise assistant. When asked to run a shell command, run it with your bash tool and return its raw output only.

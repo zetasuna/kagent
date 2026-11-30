@@ -1,0 +1,231 @@
+# Lab 35 — vong2 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 10:17:25 · labs/35-workerpool-sandbox-class/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 39] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 43] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ export PATH=$PWD/.runs/grpcurl:$PATH      # grpcurl tải ở lab 14 (vô hại nếu đã cài bằng dnf)
+[exit=0  0.0s]
+$ M=labs/35-workerpool-sandbox-class/manifests
+[exit=0  0.0s]
+$ ms() { date +%s%3N; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ moi() { kagent agent session create --agent "$1" -o json | jq -r '.session.id'; }
+[exit=0  0.0s]
+$ # noi $S "cau hoi": hỏi tiếp trong Session có sẵn; gặp 429/503 thì chờ 60 s rồi hỏi lại (tối đa 4 lần)
+$ noi() { local out i; for i in 1 2 3 4; do out=$(kagent agent invoke --session "$1" --task "$2" 2>&1); printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ sys() { grpcurl -plaintext -d "$2" localhost:8083 kagent.api.v1.SystemService/$1; }
+[exit=0  0.0s]
+$ wp() { kubectl -n kagent get workerpools.ate.dev; }
+[exit=0  0.0s]
+$ # theo_worker <sid>: mỗi pod Worker đã restore Actor của Session bao nhiêu lần
+$ theo_worker() { local p; for p in $(kubectl -n kagent get pods -l ate.dev/worker-pool=kagent-default -o name); do
+$   printf '%s %s: ' "$p" "$(kubectl -n kagent get $p -o jsonpath='{.spec.nodeName}')"
+$   kubectl -n kagent logs $p --all-containers --tail=-1 2>/dev/null | jq -cR --arg a "session-$1" 'fromjson? | objects | select(.labels["ate.actor.name"] == $a and .message == "Actor restoring")' | wc -l; done; }
+[exit=0  0.0s]
+$ # restore <sid>: mọi lần restore Actor của Session theo atelet (mỗi node một pod): loại snapshot và thời gian (giây)
+$ #   kind local = checkpoint còn trên node, latest = snapshot bền tải từ object storage
+$ restore() { kubectl -n ate-system logs -l app=atelet --all-containers --since=30m --tail=-1 --prefix 2>/dev/null | grep -F "session-$1" | grep -F 'Restore timing breakdown' |
+$   sed -E 's/^\[pod\/([^/]+)\/[^]]*\] /\1 /' | while read -r pod json; do printf '%s %s ' "$pod" "$(kubectl -n ate-system get pod $pod -o jsonpath='{.spec.nodeName}')"
+$   printf '%s' "$json" | jq -c '{t: .time[11:23], kind: .["ate.snapshot.kind"], total: .["ate.actor.restore.duration.total"]}'; done; }
+[exit=0  0.0s]
+$ # cho_ready <n>: chờ tối đa 3 phút tới khi pool có n Worker READY; cho_het_pod: chờ tới khi pool không còn pod Worker
+$ cho_ready() { local t=$(ms) i; for i in $(seq 1 90); do [ "$(kubectl -n kagent get workerpools.ate.dev kagent-default -o jsonpath='{.status.readyReplicas}')" = "$1" ] && break; sleep 2; done; echo "READY=$1 sau $(( ($(ms) - t) / 1000 )) s"; wp; }
+[exit=0  0.0s]
+$ cho_het_pod() { local t=$(ms) i; for i in $(seq 1 90); do [ -z "$(kubectl -n kagent get pods -l ate.dev/worker-pool=kagent-default -o name)" ] && break; sleep 2; done; echo "het pod Worker sau $(( ($(ms) - t) / 1000 )) s"; wp; }
+[exit=0  0.0s]
+
+########## [khoi 3, dong 72] A — Trạng thái runtime
+$ wp
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   1         1          1       gvisor-default   True       8h
+[exit=0  0.1s]
+$ kubectl get sandboxconfigs
+NAME             CLASS    DEFAULT   AGE
+gvisor-default   gvisor   v7        8h
+[exit=0  0.0s]
+$ sys GetSubstrateSummary '{"namespace":"kagent","atespace":"kagent"}' | jq '{workerPools: [.workerPools[].resource.value | {name: .metadata.name, workerImage: .spec.workerImage, readyReplicas: .status.readyReplicas}], actorCount, workerCount, actorStatusCounts}'
+{
+  "workerPools": [
+    {
+      "name": "kagent-default",
+      "workerImage": "ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.0",
+      "readyReplicas": 1
+    }
+  ],
+  "actorCount": null,
+  "workerCount": "1",
+  "actorStatusCounts": null
+}
+[exit=0  0.0s]
+$ sys ListSubstrateWorkers '{"namespace":"kagent"}' | jq -c '.workers[] | {workerPod, nodeName, state: .status.state, capacity: .status.capacity}'
+{"workerPod":"kagent-default-679c58c6cb-zh8hw","nodeName":"talos-6db-877","state":"WORKER_STATE_ACTIVE","capacity":{"cpuMillicores":"2950","memoryBytes":"2984382464","actors":1000}}
+[exit=0  0.0s]
+$ kubectl get nodes -o json | jq -c '.items[] | {node: .metadata.name, cpu: .status.allocatable.cpu, memory: .status.allocatable.memory}'
+{"node":"talos-6db-877","cpu":"2950m","memory":"2979972Ki"}
+{"node":"talos-aoa-pf2","cpu":"2950m","memory":"2979972Ki"}
+{"node":"talos-h2s-2pa","cpu":"1950m","memory":"1883340Ki"}
+[exit=0  0.1s]
+$ kubectl -n kagent get pods -l ate.dev/worker-pool=kagent-default -o json | jq -c '.items[] | {pod: .metadata.name, resources: .spec.containers[0].resources, grace: .spec.terminationGracePeriodSeconds}'
+{"pod":"kagent-default-679c58c6cb-zh8hw","resources":{},"grace":3600}
+[exit=0  0.1s]
+$ kubectl get hpa -A
+No resources found
+[exit=0  0.0s]
+
+########## [khoi 4, dong 87] B — Actor và vị trí snapshot
+$ kubectl apply -f $M/01-agent.yaml
+agent.api.kagent.dev/lab35-agent created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab35-agent --timeout=300s
+agent.api.kagent.dev/lab35-agent condition met
+[exit=0  1.4s]
+$ S=$(moi lab35-agent); noi $S "Reply with just: OK 1"; echo "S=$S"
+OK 1
+S=01a22a75-24f9-7b2f-8e77-c95bd7cd46a9
+[exit=0  2.6s]
+$ sleep 5; sys ListSubstrateActors '{"atespace":"kagent"}' | jq -c --arg n "session-$S" '.actors[] | select(.metadata.name == $n) | {name: .metadata.name, uid: .metadata.uid, state: .status.state, snapshotUri: .status.snapshots[-1].durableSnapshot.object.snapshotUri}'
+{"name":"session-01a22a75-24f9-7b2f-8e77-c95bd7cd46a9","uid":"d0b2e15e-3f20-46ad-9c72-5cfa8a353104","state":"ACTOR_STATE_SUSPENDED","snapshotUri":"s3://ate-snapshots/kagent/atespaces/kagent/actors/d0b2e15e-3f20-46ad-9c72-5cfa8a353104/snapshots/d07b9087-a572-4e3f-9b61-8909828bdffc"}
+[exit=0  5.0s]
+$ kubectl -n kagent get harnesses.api.kagent.dev kagent-default -o jsonpath='{.spec.substrate.snapshotPolicy.location}{"\n"}'
+s3://ate-snapshots/kagent/
+[exit=0  0.1s]
+$ T=$(kubectl ate get actor-template --atespace kagent 2>/dev/null | awk '$2 ~ /^lab35-agent-/ {print $2; exit}'); echo "T=$T"
+T=lab35-agent-37f5aa839003
+[exit=0  0.1s]
+$ kubectl ate get actor-template "$T" --atespace kagent -o json 2>/dev/null | jq -c '[paths(scalars) as $p | ($p | map(tostring) | join(".")) as $k | select($k | test("cpu|memory|resources"; "i")) | {($k): getpath($p)}]'
+[{"resources.limits.cpuMillicores":"1000"},{"resources.limits.memoryBytes":"1073741824"}]
+[exit=0  0.1s]
+
+########## [khoi 5, dong 102] C — Hai Worker, rồi ép Actor sang node khác
+$ kubectl -n kagent scale workerpools.ate.dev kagent-default --replicas=2
+workerpool.ate.dev/kagent-default scaled
+[exit=0  0.1s]
+$ cho_ready 2
+READY=2 sau 12 s
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   2         2          2       gvisor-default   True       8h
+[exit=0  12.5s]
+$ sys ListSubstrateWorkers '{"namespace":"kagent"}' | jq -c '.workers[] | {workerPod, nodeName, state: .status.state}'
+{"workerPod":"kagent-default-679c58c6cb-zh8hw","nodeName":"talos-6db-877","state":"WORKER_STATE_ACTIVE"}
+{"workerPod":"kagent-default-679c58c6cb-z5flq","nodeName":"talos-aoa-pf2","state":"WORKER_STATE_ACTIVE"}
+[exit=0  0.0s]
+$ for i in $(seq 2 6); do noi $S "Reply with just: OK $i" >/dev/null; done
+[exit=0  132.9s]
+$ theo_worker $S
+pod/kagent-default-679c58c6cb-z5flq talos-aoa-pf2: 0
+pod/kagent-default-679c58c6cb-zh8hw talos-6db-877: 8
+[exit=0  0.3s]
+$ # Ép Actor sang node khác: cordon node đang giữ Session rồi xoá pod Worker ở đó (Session đang suspend nên không mất gì)
+$ CU=$(theo_worker $S | awk '$NF > 0 {print $1; exit}'); NODE=$(kubectl -n kagent get $CU -o jsonpath='{.spec.nodeName}'); echo "CU=$CU NODE=$NODE"
+CU=pod/kagent-default-679c58c6cb-zh8hw NODE=talos-6db-877
+[exit=0  0.3s]
+$ kubectl cordon $NODE; kubectl -n kagent delete $CU --wait=false
+node/talos-6db-877 cordoned
+pod "kagent-default-679c58c6cb-zh8hw" deleted from kagent namespace
+[exit=0  0.1s]
+$ noi $S "Reply with just: OK tren node khac"
+OK tren node khac
+[exit=0  179.4s]
+$ kubectl uncordon $NODE
+node/talos-6db-877 uncordoned
+[exit=0  0.1s]
+$ theo_worker $S
+pod/kagent-default-679c58c6cb-bqkkn talos-aoa-pf2: 1
+pod/kagent-default-679c58c6cb-z5flq talos-aoa-pf2: 0
+[exit=0  0.3s]
+$ restore $S
+atelet-wkpjh talos-aoa-pf2 {"t":"03:20:14.895","kind":"latest","total":0.20530544}
+atelet-plccg talos-6db-877 {"t":"03:17:30.298","kind":"latest","total":0.189730625}
+atelet-plccg talos-6db-877 {"t":"03:17:51.078","kind":"local","total":0.178078101}
+atelet-plccg talos-6db-877 {"t":"03:17:55.153","kind":"local","total":0.159613136}
+atelet-plccg talos-6db-877 {"t":"03:18:55.752","kind":"local","total":0.158168504}
+atelet-plccg talos-6db-877 {"t":"03:18:57.488","kind":"local","total":0.165235932}
+atelet-plccg talos-6db-877 {"t":"03:18:59.072","kind":"local","total":0.180859352}
+atelet-plccg talos-6db-877 {"t":"03:19:00.903","kind":"local","total":0.168299532}
+atelet-plccg talos-6db-877 {"t":"03:20:01.572","kind":"local","total":0.184699626}
+[exit=0  0.5s]
+
+########## [khoi 6, dong 124] D — Không còn Worker
+$ kubectl -n kagent scale workerpools.ate.dev kagent-default --replicas=0
+workerpool.ate.dev/kagent-default scaled
+[exit=0  0.1s]
+$ cho_het_pod
+het pod Worker sau 2 s
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   0         0                  gvisor-default   True       8h
+[exit=0  2.2s]
+$ t=$(ms); timeout 600 kagent agent invoke --session $S --task "Reply with just: OK khi khong co worker"; echo "ma thoat: $? sau $(( ($(ms) - t) / 1000 )) s"
+Error: invoke Session: input was not accepted; retry after the session becomes available
+ma thoat: 1 sau 60 s
+[exit=0  60.1s]
+$ kubectl -n kagent logs deploy/kagent-controller --since=5m | grep -i -E 'capacity|no_capacity|worker' | grep -v 'ListSubstrateWorkers' | wc -l
+0
+[exit=0  0.1s]
+$ kubectl -n kagent scale workerpools.ate.dev kagent-default --replicas=1
+workerpool.ate.dev/kagent-default scaled
+[exit=0  0.1s]
+$ cho_ready 1
+READY=1 sau 2 s
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   1         1          1       gvisor-default   True       8h
+[exit=0  2.2s]
+$ noi $S "Reply with just: OK sau khi co lai worker"
+OK sau khi co lai worker
+[exit=0  2.4s]
+$ restore $S | tail -1
+atelet-wkpjh talos-aoa-pf2 {"t":"03:24:09.441","kind":"local","total":0.172459915}
+[exit=0  0.6s]
+
+########## [khoi 7, dong 144] E — Sandbox class
+$ for n in 192.168.1.202 192.168.1.203; do printf '%s vmx/svm=' $n; talosctl -n $n read /proc/cpuinfo | grep -c -E '\b(vmx|svm)\b'; talosctl -n $n ls /dev/kvm | tail -1; done
+192.168.1.202 vmx/svm=6
+kvm
+192.168.1.203 vmx/svm=6
+kvm
+[exit=0  0.2s]
+$ kubectl get nodes -o json | jq -c '.items[] | {node: .metadata.name, kvm: .status.allocatable["ate.dev/kvm"]}'
+{"node":"talos-6db-877","kvm":"4096"}
+{"node":"talos-aoa-pf2","kvm":"4096"}
+{"node":"talos-h2s-2pa","kvm":null}
+[exit=0  0.1s]
+$ kubectl apply -f $M/02-workerpool-microvm.yaml
+workerpool.ate.dev/lab35-microvm created
+[exit=0  0.1s]
+$ sleep 10; kubectl -n kagent get workerpools.ate.dev lab35-microvm -o json | jq -c '.status.sandboxClasses[]?.conditions[]? | {type, status, reason, message}'
+{"type":"Resolved","status":"False","reason":"DefaultConfigNotFound","message":"no SandboxConfig of sandbox class \"microvm\" is annotated sandboxconfig.ate.dev/is-class-default=true"}
+[exit=0  10.1s]
+$ kubectl -n kagent patch workerpools.ate.dev lab35-microvm --type json -p '[{"op": "add", "path": "/spec/sandboxClasses/0/configRef", "value": {"name": "microvm"}}]'
+workerpool.ate.dev/lab35-microvm patched
+[exit=0  0.1s]
+$ sleep 10; kubectl -n kagent get workerpools.ate.dev lab35-microvm -o json | jq -c '.status.sandboxClasses[]?.conditions[]? | {type, status, reason, message}'
+{"type":"Resolved","status":"False","reason":"SandboxConfigNotFound","message":"SandboxConfig \"microvm\" not found"}
+[exit=0  10.1s]
+$ kubectl -n kagent get pods -l ate.dev/worker-pool=lab35-microvm --no-headers | wc -l
+No resources found in kagent namespace.
+0
+[exit=0  0.0s]
+
+########## [khoi 8, dong 206] Dọn dẹp
+$ kubectl -n kagent scale workerpools.ate.dev kagent-default --replicas=1      # nếu dừng giữa chừng
+workerpool.ate.dev/kagent-default scaled
+[exit=0  0.1s]
+$ [ -n "$NODE" ] && kubectl uncordon $NODE                                     # nếu dừng giữa bước C
+node/talos-6db-877 already uncordoned
+[exit=0  0.0s]
+$ del $S
+[exit=0  0.1s]
+$ kubectl delete -f $M/02-workerpool-microvm.yaml -f $M/01-agent.yaml --ignore-not-found
+workerpool.ate.dev "lab35-microvm" deleted from kagent namespace
+agent.api.kagent.dev "lab35-agent" deleted from kagent namespace
+[exit=0  0.1s]
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-11-30 10:24:33

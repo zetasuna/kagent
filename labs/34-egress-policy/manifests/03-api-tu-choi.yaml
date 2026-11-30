@@ -1,0 +1,49 @@
+# Sáu EgressPolicy mà API server phải từ chối. Chỉ dùng với: kubectl apply --dry-run=server -f 03-api-tu-choi.yaml
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata: {name: lab34-ip, namespace: kagent}
+spec:
+  destinations:
+    - origin: https://1.1.1.1
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata: {name: lab34-path, namespace: kagent}
+spec:
+  destinations:
+    - origin: https://pypi.org/simple
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata: {name: lab34-sao, namespace: kagent}
+spec:
+  destinations:
+    - origin: "*"
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata: {name: lab34-sao-tld, namespace: kagent}
+spec:
+  destinations:
+    - origin: https://*.com
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata: {name: lab34-wildcard-token, namespace: kagent}
+spec:
+  destinations:
+    - origin: https://*.github.com
+      authentication:
+        header: Authorization
+        secretKeyRef: {name: lab34-token, key: token}
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata: {name: lab34-header-host, namespace: kagent}
+spec:
+  destinations:
+    - origin: https://httpbin.org
+      authentication:
+        header: Host
+        secretKeyRef: {name: lab34-token, key: token}

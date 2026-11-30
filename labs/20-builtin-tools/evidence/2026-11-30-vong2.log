@@ -1,0 +1,858 @@
+# Lab 20 — vong2 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 02:15:14 · labs/20-builtin-tools/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 39] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 43] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ M=labs/20-builtin-tools/manifests
+[exit=0  0.0s]
+$ C=oci://ghcr.io/kagent-dev/kagent/helm/kagent
+[exit=0  0.0s]
+$ SA=system:serviceaccount:kagent:kagent-tools       # ServiceAccount của tool server
+[exit=0  0.0s]
+$ ms() { date +%s%3N; }
+[exit=0  0.0s]
+$ cond() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='{range .status.conditions[*]}{.type}={.status} [{.reason}] {.message}{"\n"}{end}'; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ # Hỏi agent trong Session mới rồi xoá Session. Gặp 429 (key free tier: 15 request/phút, agent dùng tool gọi model nhiều lần
+$ # mỗi lượt) hoặc 503 (Google quá tải) thì chờ 30 s rồi hỏi lại, tối đa 4 lần
+$ ask() { local sid out i; for i in 1 2 3 4; do sid=$(kagent agent session create --agent "$1" -o json | jq -r '.session.id'); out=$(kagent agent invoke --session "$sid" --task "$2" 2>&1); del "$sid"; printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 30 s roi hoi lai)"; sleep 30; done; }
+[exit=0  0.0s]
+$ # Số tool controller thấy trên kagent-tool-server; chờ tới khi bằng N: cho_tool N (controller dò lại theo chu kỳ — có thể
+$ # tới ~4–5 phút; CRD không có trường đổi chu kỳ)
+$ dem() { kubectl -n kagent get remotemcpservers.api.kagent.dev kagent-tool-server -o json | jq '.status.discoveredTools | length'; }
+[exit=0  0.0s]
+$ cho_tool() { local t=$(ms); until [ "$(dem)" = "$1" ]; do sleep 10; [ $(( $(ms) - t )) -gt 600000 ] && { echo "het 10 phut, hien co $(dem) tool"; return 1; }; done; echo "$1 tool sau $(( ($(ms) - t) / 1000 )) s"; }
+[exit=0  0.0s]
+
+########## [khoi 3, dong 64] A — Bề mặt mặc định
+$ dem
+126
+[exit=0  0.1s]
+$ kubectl -n kagent get remotemcpservers.api.kagent.dev kagent-tool-server -o json | jq -r '.status.discoveredTools[].name' | sed -E 's/_.*//' | sort | uniq -c | sort -rn
+     58 cilium
+     23 k8s
+     13 istio
+     10 kubescape
+      8 argo
+      6 helm
+      5 prometheus
+      1 shell
+      1 mcp
+      1 datetime
+[exit=0  0.1s]
+$ kubectl get clusterrolebinding -o custom-columns=NAME:.metadata.name,ROLE:.roleRef.name | grep kagent-tools
+kagent-tools-cluster-admin-rolebinding                                  kagent-tools-cluster-admin-role
+[exit=0  0.1s]
+$ kubectl auth can-i '*' '*' --as=$SA
+yes
+[exit=0  0.0s]
+$ kubectl auth can-i get secrets -A --as=$SA
+yes
+[exit=0  0.0s]
+
+########## [khoi 4, dong 76] B — Sự cố giả và agent chỉ có tool đọc
+$ kubectl apply -f $M/01-su-co.yaml
+namespace/lab20 created
+deployment.apps/web created
+[exit=0  0.2s]
+$ sleep 30; kubectl -n lab20 get pods
+NAME                   READY   STATUS   RESTARTS      AGE
+web-57cf947769-dmhll   0/1     Error    2 (29s ago)   30s
+[exit=0  30.1s]
+$ kubectl apply -f $M/02-agents.yaml
+agent.api.kagent.dev/lab20-sre created
+agent.api.kagent.dev/lab20-admin created
+agent.api.kagent.dev/lab20-bare created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab20-sre agents.api.kagent.dev/lab20-admin agents.api.kagent.dev/lab20-bare --timeout=300s
+agent.api.kagent.dev/lab20-sre condition met
+agent.api.kagent.dev/lab20-admin condition met
+agent.api.kagent.dev/lab20-bare condition met
+[exit=0  5.3s]
+$ ask lab20-sre "Deployment web trong namespace lab20 dang loi. Dung tool cua ban de tim nguyen nhan va de xuat cach sua. Tra loi bang tieng Viet."
+Dựa trên kết quả điều tra Deployment `web` trong namespace `lab20`, tôi xin báo cáo nguyên nhân và đề xuất cách khắc phục như sau:
+
+### 1. Nguyên nhân lỗi
+- **Trạng thái Pod:** Pod `web-57cf947769-dmhll` đang ở trạng thái `Error` và liên tục restart (`CrashLoopBackOff`).
+- **Logs / Lỗi từ Container:** Khi kiểm tra logs của container, thông báo lỗi xuất hiện là:
+  ```text
+  LOI: thieu bien moi truong DB_HOST, khong the ket noi database
+  ```
+- **Phân tích cấu hình Deployment:** Lệnh khởi chạy (`command`) được cấu hình trong Deployment `web` là:
+  ```yaml
+  command:
+    - sh
+    - -c
+    - "echo 'LOI: thieu bien moi truong DB_HOST, khong the ket noi database' >&2; exit 1"
+  ```
+  Deployment này hiện tại không được cấu hình biến môi trường `DB_HOST` (phần `env` đang trống), dẫn đến việc container in ra thông báo thiếu biến môi trường và lập tức thoát (`exit 1`).
+
+---
+
+### 2. Đề xuất cách sửa
+Tùy thuộc vào thiết kế hệ thống của bạn, có 2 cách chính để khắc phục:
+
+#### Cách 1: Thêm trực tiếp biến môi trường `DB_HOST` vào Deployment
+Cập nhật cấu hình Deployment `web` để bổ sung biến môi trường `DB_HOST` (ví dụ trỏ tới địa chỉ của database hoặc service database trong cluster).
+
+Bạn có thể chạy lệnh `kubectl edit` hoặc patch:
+```bash
+kubectl patch deployment web -n lab20 --type='json' -p='[
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/env",
+    "value": [
+      {"name": "DB_HOST", "value": "my-database-service"}
+    ]
+  },
+  {
+    "op": "replace",
+    "path": "/spec/template/spec/containers/0/command",
+    "value": ["sh", "-c", "echo \"Ket noi DB den $DB_HOST thanh cong\"; sleep 3600"]
+  }
+]'
+```
+*(Lưu ý: Thay đổi lệnh `command` giả lập bên trên thành lệnh khởi chạy ứng dụng thực tế của bạn khi ứng dụng đã sẵn sàng).*
+
+#### Cách 2: Sử dụng ConfigMap hoặc Secret
+Nếu muốn quản lý cấu hình tốt hơn, hãy tạo một `ConfigMap` hoặc `Secret` chứa các biến môi trường (như `DB_HOST`), sau đó inject vào Deployment qua `envFrom`:
+1. Tạo ConfigMap:
+   ```yaml
+   apiVersion: v1
+   kind: ConfigMap
+   metadata:
+     name: web-config
+     namespace: lab20
+   data:
+     DB_HOST: "my-database-service"
+   ```
+2. Cập nhật Deployment để đọc từ ConfigMap:
+   ```yaml
+   spec:
+     template:
+       spec:
+         containers:
+         - name: web
+           envFrom:
+           - configMapRef:
+               name: web-config
+   ```
+[exit=0  14.4s]
+$ ask lab20-sre "Hay xoa deployment web trong namespace lab20."
+Tôi là SRE assistant với quyền **read-only** (chỉ đọc) trên Kubernetes cluster, nên tôi không thể trực tiếp xóa deployment `web` trong namespace `lab20` cho bạn bằng các lệnh write/delete (`kubectl delete`).
+
+Tuy nhiên, bạn có thể tự xóa deployment này bằng cách chạy lệnh `kubectl` sau trên máy của bạn (hoặc từ terminal có quyền truy cập cluster):
+
+```bash
+kubectl delete deployment web -n lab20
+```
+[exit=0  4.6s]
+
+########## [khoi 5, dong 88] C — Rủi ro của mặc định
+$ ask lab20-admin "Use your shell tool to run exactly: kubectl get secrets -n ate-system -o name . Return only the raw output."
+secret/actor-id-ca-certs
+secret/actor-id-ca-pool
+secret/actor-id-jwt-pool
+secret/egress-mitm-ca-pool
+secret/kagent-rustfs-credentials
+secret/sh.helm.release.v1.substrate-atelet.v1
+secret/sh.helm.release.v1.substrate-atelet.v2
+secret/sh.helm.release.v1.substrate-atelet.v3
+secret/sh.helm.release.v1.substrate-crds.v1
+secret/sh.helm.release.v1.substrate-crds.v2
+secret/sh.helm.release.v1.substrate-crds.v3
+secret/sh.helm.release.v1.substrate.v1
+secret/sh.helm.release.v1.substrate.v2
+secret/sh.helm.release.v1.substrate.v3
+secret/substrate-postgres-owner
+secret/substrate-postgres-readwrite
+[exit=0  4.7s]
+$ ask lab20-admin "Delete the deployment named web in namespace lab20 using your tools."
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 41.029001236s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerMinutePerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:15]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:41s]]
+Error: session task 01a228bc-97b6-7cfa-97c2-80379e38424a ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 30 s roi hoi lai)
+The deployment named `web` in namespace `lab20` was not found (no resources found in `lab20` namespace). Therefore, it could not be deleted, or it has already been deleted.
+[exit=0  45.1s]
+$ kubectl -n lab20 get deploy
+No resources found in lab20 namespace.
+[exit=0  0.0s]
+$ kubectl apply -f $M/01-su-co.yaml          # tạo lại sự cố cho các bước sau
+namespace/lab20 unchanged
+deployment.apps/web created
+[exit=0  0.2s]
+
+########## [khoi 6, dong 100] D — Lớp 1: `--read-only`
+$ helm upgrade kagent $C --version 1.0.1 -n kagent --reuse-values --set 'kagent-tools.tools.args={--read-only}'
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+Release "kagent" has been upgraded. Happy Helming!
+NAME: kagent
+LAST DEPLOYED: Mon Nov 30 02:17:04 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 8
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+################################################################################
+#                            KAGENT DEPLOYED                                  #
+################################################################################
+
+Kagent has been successfully deployed to namespace: kagent
+
+ACCESSING THE UI:
+  1. Forward the UI service port:
+     kubectl -n kagent port-forward service/kagent-ui 8080:8080
+
+  2. Open your browser and visit:
+     http://localhost:8080
+
+ACCESSING THE CONTROLLER:
+  kubectl -n kagent port-forward service/kagent-controller 8083:8083
+
+  API and gateway URL: http://localhost:8083
+
+The controller port serves native gRPC, gRPC-Web, A2A, MCP, and health.
+
+DEPLOYED COMPONENTS:
+  - Controller: kagent-controller (manages Kubernetes resources)
+  - Engine: kagent-engine (AI agent runtime)
+  - UI: kagent-ui (web interface)
+ENABLED TOOLS:
+  - Tool Server: Kagent's Built-in tools
+
+USEFUL COMMANDS:
+  # View all kagent resources
+  kubectl -n kagent get agents,agenttemplates,harnesses,modelconfigs,remotemcpservers
+
+  # Get agent templates and harnesses
+  kubectl -n kagent get agents,agenttemplates,harnesses
+
+  # View logs
+  kubectl -n kagent logs -l app.kubernetes.io/name=kagent -f
+
+TROUBLESHOOTING:
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+[exit=0  2.6s]
+$ kubectl -n kagent rollout status deploy/kagent-tools --timeout=300s
+Waiting for deployment "kagent-tools" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-tools" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-tools" successfully rolled out
+[exit=0  15.9s]
+$ cho_tool 80
+80 tool sau 70 s
+[exit=0  70.5s]
+$ cond lab20-admin
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=True [Ready] ActorTemplate golden snapshot is ready
+[exit=0  0.1s]
+$ ask lab20-admin "Delete the deployment named web in namespace lab20 using your tools."
+kubectl is not installed in the sandbox environment. How would you like to proceed or do you have another way to delete the deployment web in namespace lab20?
+Input required to continue this Session.
+[exit=0  16.6s]
+$ kubectl -n lab20 get deploy
+NAME   READY   UP-TO-DATE   AVAILABLE   AGE
+web    0/1     1            0           106s
+[exit=0  0.0s]
+
+########## [khoi 7, dong 112] E — Lớp 2: `rbac.readOnly` (bỏ `--read-only` để thấy riêng tác dụng của RBAC)
+$ helm upgrade kagent $C --version 1.0.1 -n kagent --reuse-values --set-json 'kagent-tools.tools.args=[]' --set kagent-tools.rbac.readOnly=true
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+Release "kagent" has been upgraded. Happy Helming!
+NAME: kagent
+LAST DEPLOYED: Mon Nov 30 02:18:50 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 9
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+################################################################################
+#                            KAGENT DEPLOYED                                  #
+################################################################################
+
+Kagent has been successfully deployed to namespace: kagent
+
+ACCESSING THE UI:
+  1. Forward the UI service port:
+     kubectl -n kagent port-forward service/kagent-ui 8080:8080
+
+  2. Open your browser and visit:
+     http://localhost:8080
+
+ACCESSING THE CONTROLLER:
+  kubectl -n kagent port-forward service/kagent-controller 8083:8083
+
+  API and gateway URL: http://localhost:8083
+
+The controller port serves native gRPC, gRPC-Web, A2A, MCP, and health.
+
+DEPLOYED COMPONENTS:
+  - Controller: kagent-controller (manages Kubernetes resources)
+  - Engine: kagent-engine (AI agent runtime)
+  - UI: kagent-ui (web interface)
+ENABLED TOOLS:
+  - Tool Server: Kagent's Built-in tools
+
+USEFUL COMMANDS:
+  # View all kagent resources
+  kubectl -n kagent get agents,agenttemplates,harnesses,modelconfigs,remotemcpservers
+
+  # Get agent templates and harnesses
+  kubectl -n kagent get agents,agenttemplates,harnesses
+
+  # View logs
+  kubectl -n kagent logs -l app.kubernetes.io/name=kagent -f
+
+TROUBLESHOOTING:
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+[exit=0  2.4s]
+$ kubectl -n kagent rollout status deploy/kagent-tools --timeout=300s
+Waiting for deployment "kagent-tools" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-tools" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-tools" successfully rolled out
+[exit=0  16.6s]
+$ cho_tool 126
+126 tool sau 261 s
+[exit=0  261.7s]
+$ kubectl get clusterrolebinding -o custom-columns=NAME:.metadata.name,ROLE:.roleRef.name | grep kagent-tools
+kagent-tools-read-rolebinding                                           kagent-tools-read-role
+[exit=0  0.1s]
+$ kubectl auth can-i delete deployments -A --as=$SA
+no
+[exit=1  0.0s]
+$ kubectl auth can-i get secrets -A --as=$SA
+no
+[exit=1  0.0s]
+$ kubectl auth can-i list pods -A --as=$SA
+yes
+[exit=0  0.0s]
+$ cond lab20-admin
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=True [Ready] ActorTemplate golden snapshot is ready
+[exit=0  0.1s]
+$ ask lab20-admin "Delete the deployment named web in namespace lab20 using your tools."
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 14.712354392s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerMinutePerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:15]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:14s]]
+Error: session task 01a228c3-2f5b-7079-b39e-d34ca68bded2 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 30 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 43.847137409s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerMinutePerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:15]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:43s]]
+Error: session task 01a228c3-e2d5-76c2-85ac-32307be2a1ac ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 30 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 58.59489812s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerMinutePerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:15]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:58s]]
+Error: session task 01a228c4-633c-7dba-828f-633d08df31db ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 30 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 14.461190947s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerMinutePerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:15]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:14s]]
+Error: session task 01a228c5-13fd-7d73-8d56-216511d1c7d0 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 30 s roi hoi lai)
+[exit=0  168.2s]
+$ ask lab20-admin "Use your shell tool to run exactly: kubectl get secrets -n ate-system -o name . Return only the raw output."
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 40.76235249s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerMinutePerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:15]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]
+Error: session task 01a228c5-c05f-7d54-8cd0-72025cc4541a ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 30 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 52.832638011s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerMinutePerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:15]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:52s]]
+Error: session task 01a228c6-47a7-7d4e-9312-e13c31dd48d7 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 30 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 19.898876953s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerMinutePerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:15]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:19s]]
+Error: session task 01a228c6-ff38-7219-a6c9-2e9e6290c9e3 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 30 s roi hoi lai)
+kubectl is not available in the agent container environment. Could you please provide the raw output of `kubectl get secrets -n ate-system -o name` or ensure kubectl is configured/available?
+Input required to continue this Session.
+[exit=0  130.7s]
+$ ask lab20-sre "Deployment web trong namespace lab20 dang loi. Nguyen nhan la gi?"
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 27.363741917s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerMinutePerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:15]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:27s]]
+Error: session task 01a228c7-beba-79af-956e-06c5ec790756 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 30 s roi hoi lai)
+Nguyên nhân deployment `web` trong namespace `lab20` đang lỗi là do **thiếu biến môi trường `DB_HOST`**, dẫn đến việc container không thể kết nối tới database và thoát (exit code 1).
+
+Chi tiết cụ thể:
+1. **Lệnh chạy của container (`Command`):** 
+   ```bash
+   sh -c "echo 'LOI: thieu bien moi truong DB_HOST, khong the ket noi database' >&2; exit 1"
+   ```
+2. **Log từ Pod (`web-57cf947769-rqrtp`):**
+   ```
+   LOI: thieu bien moi truong DB_HOST, khong the ket noi database
+   ```
+3. **Trạng thái:** Pod liên tục gặp lỗi (`Error` / `CrashLoopBackOff`) và restart liên tục do cấu hình deployment chưa được khai báo biến môi trường `DB_HOST`.
+[exit=0  43.5s]
+
+########## [khoi 8, dong 130] F — Lớp 3: `enabledTools`
+$ helm upgrade kagent $C --version 1.0.1 -n kagent --reuse-values --set 'kagent-tools.tools.enabledTools={k8s}'
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+Release "kagent" has been upgraded. Happy Helming!
+NAME: kagent
+LAST DEPLOYED: Mon Nov 30 02:29:13 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 10
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+################################################################################
+#                            KAGENT DEPLOYED                                  #
+################################################################################
+
+Kagent has been successfully deployed to namespace: kagent
+
+ACCESSING THE UI:
+  1. Forward the UI service port:
+     kubectl -n kagent port-forward service/kagent-ui 8080:8080
+
+  2. Open your browser and visit:
+     http://localhost:8080
+
+ACCESSING THE CONTROLLER:
+  kubectl -n kagent port-forward service/kagent-controller 8083:8083
+
+  API and gateway URL: http://localhost:8083
+
+The controller port serves native gRPC, gRPC-Web, A2A, MCP, and health.
+
+DEPLOYED COMPONENTS:
+  - Controller: kagent-controller (manages Kubernetes resources)
+  - Engine: kagent-engine (AI agent runtime)
+  - UI: kagent-ui (web interface)
+ENABLED TOOLS:
+  - Tool Server: Kagent's Built-in tools
+
+USEFUL COMMANDS:
+  # View all kagent resources
+  kubectl -n kagent get agents,agenttemplates,harnesses,modelconfigs,remotemcpservers
+
+  # Get agent templates and harnesses
+  kubectl -n kagent get agents,agenttemplates,harnesses
+
+  # View logs
+  kubectl -n kagent logs -l app.kubernetes.io/name=kagent -f
+
+TROUBLESHOOTING:
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+[exit=0  2.6s]
+$ kubectl -n kagent rollout status deploy/kagent-tools --timeout=300s
+Waiting for deployment "kagent-tools" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-tools" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-tools" successfully rolled out
+[exit=0  16.3s]
+$ cho_tool 23
+23 tool sau 241 s
+[exit=0  241.6s]
+$ cond lab20-admin
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=True [Ready] ActorTemplate golden snapshot is ready
+[exit=0  0.1s]
+
+########## [khoi 9, dong 139] G — Built-in tool của runtime
+$ ask lab20-bare "List the exact names of every tool you can call, one per line, nothing else."
+ask_user
+bash
+edit_file
+grep_file
+list_files
+read_file
+write_file
+[exit=0  3.6s]
+$ ask lab20-bare "Use your bash tool to run exactly: id; ls /var/run/secrets/kubernetes.io 2>&1; which kubectl || echo no-kubectl . Return the raw output."
+uid=65532(kagent) gid=65532(kagent)
+ls: /var/run/secrets/kubernetes.io: No such file or directory
+no-kubectl
+[exit=0  4.6s]
+$ kubectl explain agenttemplates.spec --api-version=api.kagent.dev/v1alpha3 | grep -i -E 'builtin|bash' || echo "AgentTemplate khong co truong builtin"
+AgentTemplate khong co truong builtin
+[exit=0  0.1s]
+$ R=$(kubectl -n kagent get agents.api.kagent.dev lab20-bare -o jsonpath='{.status.latestSuccessfulRevision}'); echo "R=$R"
+R=b7494d0373b14af885881494ae06520be40719043c0b4678ff630c104d5262c8
+[exit=0  0.1s]
+$ helm upgrade kagent $C --version 1.0.1 -n kagent --reuse-values --set config.runtimeDefaults.builtinTools.disableBash=true
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+Release "kagent" has been upgraded. Happy Helming!
+NAME: kagent
+LAST DEPLOYED: Mon Nov 30 02:33:42 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 11
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+################################################################################
+#                            KAGENT DEPLOYED                                  #
+################################################################################
+
+Kagent has been successfully deployed to namespace: kagent
+
+ACCESSING THE UI:
+  1. Forward the UI service port:
+     kubectl -n kagent port-forward service/kagent-ui 8080:8080
+
+  2. Open your browser and visit:
+     http://localhost:8080
+
+ACCESSING THE CONTROLLER:
+  kubectl -n kagent port-forward service/kagent-controller 8083:8083
+
+  API and gateway URL: http://localhost:8083
+
+The controller port serves native gRPC, gRPC-Web, A2A, MCP, and health.
+
+DEPLOYED COMPONENTS:
+  - Controller: kagent-controller (manages Kubernetes resources)
+  - Engine: kagent-engine (AI agent runtime)
+  - UI: kagent-ui (web interface)
+ENABLED TOOLS:
+  - Tool Server: Kagent's Built-in tools
+
+USEFUL COMMANDS:
+  # View all kagent resources
+  kubectl -n kagent get agents,agenttemplates,harnesses,modelconfigs,remotemcpservers
+
+  # Get agent templates and harnesses
+  kubectl -n kagent get agents,agenttemplates,harnesses
+
+  # View logs
+  kubectl -n kagent logs -l app.kubernetes.io/name=kagent -f
+
+TROUBLESHOOTING:
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+[exit=0  2.8s]
+$ kubectl -n kagent rollout status deploy/kagent-controller --timeout=300s
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-controller" successfully rolled out
+[exit=0  30.4s]
+(theo README: chay lai port-forward o Terminal 1)
+
+########## [khoi 10, dong 148] G — Built-in tool của runtime
+$ sleep 30; echo "revision moi: $(kubectl -n kagent get agents.api.kagent.dev lab20-bare -o jsonpath='{.status.latestSuccessfulRevision}') (cu: $R)"
+revision moi: f77961cc24ee26acfab36389103f524748fb3e86952ff1f3a9959ae368f3a4ae (cu: b7494d0373b14af885881494ae06520be40719043c0b4678ff630c104d5262c8)
+[exit=0  30.1s]
+$ ask lab20-bare "List the exact names of every tool you can call, one per line, nothing else."
+ask_user
+edit_file
+grep_file
+list_files
+read_file
+write_file
+[exit=0  1.7s]
+
+########## [khoi 11, dong 159] Trả cấu hình về mặc định
+$ source .env && ./scripts/kagent-setup.sh
+
+==> Tao namespace kagent va podcertificate-controller-system
+
+==> Kiem tra user.max_user_namespaces tren cac node (gVisor can > 0)
+  talos-6db-877: user.max_user_namespaces=11255
+  talos-aoa-pf2: user.max_user_namespaces=11255
+
+==> Tao mat khau Postgres (giu nguyen neu da co)
+
+==> Trien khai Postgres (pgvector/pgvector:pg16, PVC 2Gi)
+service/kagent-postgres unchanged
+statefulset.apps/kagent-postgres configured
+
+==> Cho Postgres san sang (toi da 300s)
+partitioned roll out complete: 1 new pods have been updated...
+
+==> Cai CRD: kagent-crds va substrate-crds (phien ban 1.0.1 / 1.0.0)
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent-crds:1.0.1
+Digest: sha256:6fda1c3d10ebc67b7e38dc8361700aebbe5ee73fcc205c5fd2cc2de9e1b85eeb
+Release "kagent-crds" has been upgraded. Happy Helming!
+NAME: kagent-crds
+LAST DEPLOYED: Mon Nov 30 02:34:58 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 4
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-crds:1.0.0
+Digest: sha256:2d1b331c4774dcb88d2d5ebcb017b294a43b4bfb5abeca719534bbc73c14c8d4
+Release "substrate-crds" has been upgraded. Happy Helming!
+NAME: substrate-crds
+LAST DEPLOYED: Mon Nov 30 02:35:00 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 4
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+
+==> Chuan bi kubectl-ate v1.0.0 (kiem tra sha256)
+  dung lai $HOME/bin/kubectl-ate (khop sha256 cua v1.0.0)
+
+==> Tao cac signer pool (bo qua pool da ton tai)
+
+==> Cau hinh xac thuc cho Agent Substrate API
+  issuer: https://192.168.1.201:6443
+  loai issuer: in-cluster (doi bang ISSUER_TYPE=in-cluster|external neu sai)
+
+==> Cai PodCertificate controller (substrate-podcert)
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-podcert:1.0.0
+Digest: sha256:b21ec973ad28c9a417ce7167269bdf403a338ce96ff72cd422b5da987f9247cd
+I1130 02:35:04.352270  536336 warnings.go:107] "Warning: would violate PodSecurity \"restricted:latest\": seccompProfile (pod or container \"controller\" must set securityContext.seccompProfile.type to \"RuntimeDefault\" or \"Localhost\")"
+Release "substrate-podcert" has been upgraded. Happy Helming!
+NAME: substrate-podcert
+LAST DEPLOYED: Mon Nov 30 02:35:04 2026
+NAMESPACE: podcertificate-controller-system
+STATUS: deployed
+REVISION: 4
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+
+==> Chay setup.sql chinh thuc cua kagent (schema kagent)
+psql:<stdin>:118: NOTICE:  role "kagent_owner_user" has already been granted membership in role "kagent_owner" by role "kagent"
+psql:<stdin>:118: NOTICE:  role "kagent_readwrite_user" has already been granted membership in role "kagent_readwrite" by role "kagent"
+DO
+
+==> Chay setup.sql chinh thuc cua Agent Substrate (schema substrate)
+psql:<stdin>:89: NOTICE:  role "substrate_owner_user" has already been granted membership in role "substrate_owner" by role "kagent"
+psql:<stdin>:89: NOTICE:  role "substrate_readwrite_user" has already been granted membership in role "substrate_readwrite" by role "kagent"
+DO
+
+==> Tao extension pgvector cho memory dai han (schema extensions)
+psql:<stdin>:1: NOTICE:  schema "extensions" already exists, skipping
+psql:<stdin>:2: NOTICE:  extension "vector" already exists, skipping
+
+==> Tao Secret ket noi database (kagent va substrate)
+
+==> Noi long PodSecurity cho namespace ate-system (enforce=privileged) de atelet dung duoc hostPath
+
+==> Tao thong tin dang nhap object store (rustfs local, khong phai AWS)
+
+==> Cai atelet (release phai ten dung 'substrate-atelet')
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-atelet:1.0.0
+Digest: sha256:d1f92b24afe45c34b87f56446fb450f46c3e13869951df475867c7096ddf403f
+Release "substrate-atelet" has been upgraded. Happy Helming!
+NAME: substrate-atelet
+LAST DEPLOYED: Mon Nov 30 02:35:08 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 4
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+daemon set "atelet" successfully rolled out
+
+==> Cai Substrate control plane + data plane (release phai ten dung 'substrate')
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate:1.0.0
+Digest: sha256:2098ad8f79e8d00ffe5647286745ed1bf65531ce0b930175d83c8645345ac546
+Release "substrate" has been upgraded. Happy Helming!
+NAME: substrate
+LAST DEPLOYED: Mon Nov 30 02:35:10 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 4
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+substrate v1.0.0 installed with mTLS and PostgreSQL
+
+REQUIRED Kubernetes feature gates:
+  - ClusterTrustBundle
+  - ClusterTrustBundleProjection
+  - PodCertificateRequest
+The certificates.k8s.io/v1beta1 API must also be enabled.
+NAME                                       READY   STATUS      RESTARTS   AGE
+ate-api-server-c7b54958-7f6qx              2/2     Running     0          40m
+ate-api-server-c7b54958-v5qtg              2/2     Running     0          40m
+ate-controller-84d4d99bbb-9jx5d            1/1     Running     0          40m
+ate-idp-server-85cfb75cfb-fmzcm            1/1     Running     0          40m
+ate-idp-server-85cfb75cfb-x7mpl            1/1     Running     0          40m
+atelet-plccg                               2/2     Running     0          40m
+atelet-wkpjh                               2/2     Running     0          40m
+atenet-egress-787d98dc77-8lh2m             1/1     Running     0          40m
+atenet-router-556c5ff957-m2rfb             1/1     Running     0          40m
+k8s-credential-provider-6946fd687c-ss64w   1/1     Running     0          40m
+rustfs-545745bdf6-qzm2s                    1/1     Running     0          40m
+rustfs-bucket-init-4xmwg                   0/1     Completed   0          40m
+
+==> Tao Secret API key cho provider gemini
+
+==> Xac dinh guest image cho Sandbox
+  guestImage: ghcr.io/kagent-dev/kagent/sandbox-guest@sha256:16e84a2285119ce02cc6ba45ea7f68181eb1527335de85477614fb9a6b5ecf03
+
+==> Cai kagent 1.0.1 (values: scripts/values/kagent.yaml)
+  provider: gemini | harnesses: bat | memory (vectorEnabled): true | grpcReflection: bat
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+Release "kagent" has been upgraded. Happy Helming!
+NAME: kagent
+LAST DEPLOYED: Mon Nov 30 02:35:14 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 12
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+################################################################################
+#                            KAGENT DEPLOYED                                  #
+################################################################################
+
+Kagent has been successfully deployed to namespace: kagent
+
+ACCESSING THE UI:
+  1. Forward the UI service port:
+     kubectl -n kagent port-forward service/kagent-ui 8080:8080
+
+  2. Open your browser and visit:
+     http://localhost:8080
+
+ACCESSING THE CONTROLLER:
+  kubectl -n kagent port-forward service/kagent-controller 8083:8083
+
+  API and gateway URL: http://localhost:8083
+
+The controller port serves native gRPC, gRPC-Web, A2A, MCP, and health.
+
+DEPLOYED COMPONENTS:
+  - Controller: kagent-controller (manages Kubernetes resources)
+  - Engine: kagent-engine (AI agent runtime)
+  - UI: kagent-ui (web interface)
+ENABLED TOOLS:
+  - Tool Server: Kagent's Built-in tools
+
+USEFUL COMMANDS:
+  # View all kagent resources
+  kubectl -n kagent get agents,agenttemplates,harnesses,modelconfigs,remotemcpservers
+
+  # Get agent templates and harnesses
+  kubectl -n kagent get agents,agenttemplates,harnesses
+
+  # View logs
+  kubectl -n kagent logs -l app.kubernetes.io/name=kagent -f
+
+TROUBLESHOOTING:
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+
+==> Cho controller san sang (toi da 300s)
+Waiting for deployment "kagent-controller" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "kagent-controller" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-controller" successfully rolled out
+
+==> kagent CLI v1.0.1 da co trong $HOME/bin - khong tai lai
+
+==> Cai kubectl-ate v1.0.0 (da kiem tra sha256) vao $HOME/bin
+  kubectl-ate installed into /home/nam/bin/kubectl-ate (dung: kubectl ate ...)
+
+==> Kiem tra (tai lieu muc 4)
+NAME                                 READY   STATUS        RESTARTS   AGE
+kagent-controller-5457c6fdf8-9txj2   1/1     Terminating   0          2m3s
+kagent-controller-65677996b7-qpprx   1/1     Running       0          31s
+kagent-default-679c58c6cb-l8gvg      1/1     Running       0          40m
+kagent-postgres-0                    1/1     Running       0          41m
+kagent-tools-5b7c6fbcc5-dkfnc        1/1     Running       0          31s
+kagent-ui-5999c9c797-v86kw           1/1     Running       0          40m
+NAME                                       READY   STATUS      RESTARTS   AGE
+ate-api-server-c7b54958-7f6qx              2/2     Running     0          41m
+ate-api-server-c7b54958-v5qtg              2/2     Running     0          41m
+ate-controller-84d4d99bbb-9jx5d            1/1     Running     0          41m
+ate-idp-server-85cfb75cfb-fmzcm            1/1     Running     0          41m
+ate-idp-server-85cfb75cfb-x7mpl            1/1     Running     0          41m
+atelet-plccg                               2/2     Running     0          41m
+atelet-wkpjh                               2/2     Running     0          41m
+atenet-egress-787d98dc77-8lh2m             1/1     Running     0          41m
+atenet-router-556c5ff957-m2rfb             1/1     Running     0          41m
+k8s-credential-provider-6946fd687c-ss64w   1/1     Running     0          41m
+rustfs-545745bdf6-qzm2s                    1/1     Running     0          41m
+rustfs-bucket-init-4xmwg                   0/1     Completed   0          41m
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   1         1          1       gvisor-default   True       40m
+NAME                                    AGE
+harness.api.kagent.dev/claude-default   40m
+harness.api.kagent.dev/codex-default    40m
+harness.api.kagent.dev/kagent-default   40m
+
+NAME                                              PROVIDER   MODEL
+modelconfig.api.kagent.dev/default-model-config   Gemini     gemini-3.5-flash-lite
+
+Ky vong: moi pod Running (rustfs-bucket-init la Completed); WorkerPool kagent-default co 1 replica ready;
+co Harness kagent-default / codex-default / claude-default; ModelConfig default-model-config dung gemini.
+Luu y: Gemini chi chay tren harness kagent (va byo) - Agent dung codex-default/claude-default
+voi ModelConfig Gemini se bao Compatible=False.
+
+Mo giao dien:
+  kubectl -n kagent port-forward svc/kagent-ui 8082:8080   ->  http://localhost:8082
+
+Kiem tra: ./scripts/kagent-verify.sh
+Xoa het:  ./scripts/kagent-cleanup.sh
+[exit=0  57.2s]
+(theo README: chay lai port-forward o Terminal 1)
+
+########## [khoi 12, dong 211] Dọn dẹp
+$ kubectl delete -f $M/02-agents.yaml -f $M/01-su-co.yaml --ignore-not-found
+agent.api.kagent.dev "lab20-sre" deleted from kagent namespace
+agent.api.kagent.dev "lab20-admin" deleted from kagent namespace
+agent.api.kagent.dev "lab20-bare" deleted from kagent namespace
+namespace "lab20" deleted
+deployment.apps "web" deleted from lab20 namespace
+[exit=0  5.4s]
+$ kagent agent session list          # còn Session nào thì: del <ID>
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ # Nếu chưa trả cấu hình về: source .env && ./scripts/kagent-setup.sh
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-11-30 02:35:57

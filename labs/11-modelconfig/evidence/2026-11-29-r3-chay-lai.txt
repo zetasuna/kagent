@@ -1,0 +1,154 @@
+# Lab 11 — chạy lại lần 3 (2026-11-29), kagent 1.0.1 / Substrate 1.0.0, lệnh nguyên văn README
+
+## A — ModelConfig mặc định và viết tay
+$ kubectl apply -f $M/01-modelconfig-viet-tay.yaml
+modelconfig.api.kagent.dev/lab11-gemini-flash unchanged
+
+$ kubectl apply -f $M/02-agents.yaml
+agenttemplate.api.kagent.dev/lab11-lite unchanged
+agent.api.kagent.dev/lab11-lite unchanged
+agenttemplate.api.kagent.dev/lab11-flash unchanged
+agent.api.kagent.dev/lab11-flash unchanged
+
+$ kubectl -n kagent get modelconfigs.api.kagent.dev
+NAME                   PROVIDER   MODEL
+default-model-config   Gemini     gemini-3.5-flash-lite
+lab11-gemini-flash     Gemini     gemini-3.8-flash
+
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab11-lite agents.api.kagent.dev/lab11-flash --timeout=300s
+agent.api.kagent.dev/lab11-lite condition met
+agent.api.kagent.dev/lab11-flash condition met
+
+$ ask lab11-lite "In one sentence: what does a Kubernetes ReplicaSet do?"
+A Kubernetes ReplicaSet ensures that a specified number of pod replicas are running simultaneously at any given time.
+
+$ ask lab11-flash "In one sentence: what does a Kubernetes ReplicaSet do?"
+A Kubernetes ReplicaSet ensures that a specified number of identical Pod replicas are running at any given time.
+
+(lần chạy đầu của bước A, lab11-flash: agent run failed: Error 503 … high demand — chạy lại thì trả lời)
+
+## B — API key không vào Actor
+$ T=$(kubectl ate get actor-template --atespace kagent | awk '$2 ~ /^lab11-lite-/ {print $2; exit}')
+Warning: no --token-file given; acting as the shared identity system:serviceaccount:ate-system:ate-client rather than as yourself. Pass --token-file to act as yourself.
+
+$ kubectl ate get actor-template "$T" --atespace kagent -o json | jq -r '.. | objects | select(.name? == "GOOGLE_API_KEY") | .value'
+Warning: no --token-file given; acting as the shared identity system:serviceaccount:ate-system:ate-client rather than as yourself. Pass --token-file to act as yourself.
+kagent-credential-injected
+
+$ SID=$(kagent agent session create --agent lab11-lite -o json | jq -r '.session.id')
+
+$ kubectl ate get egress-policy "session-$SID" --atespace kagent -o json | jq -r '.rules[] | (.http // .https) | "\(.hostnames | join(",")) -> \([.effects.replaceHeaders[]? | .header + " <- " + (.credentialUri // "actorJwt")] | join("; "))"'
+Warning: no --token-file given; acting as the shared identity system:serviceaccount:ate-system:ate-client rather than as yourself. Pass --token-file to act as yourself.
+kagent-controller.kagent.svc.cluster.local -> authorization <- actorJwt
+generativelanguage.googleapis.com -> x-goog-api-key <- ate-secret://k8s.io/default/kagent/kagent-gemini/GOOGLE_API_KEY
+
+$ kagent agent invoke --session "$SID" --task "Run this exact shell command with your bash tool and return only its raw output: printenv GOOGLE_API_KEY | head -c 12"
+kagent-crede
+
+$ del "$SID"
+
+## C — Ràng buộc CEL
+$ kubectl apply --dry-run=server -f $M/03-cel-tu-choi.yaml
+Error from server (Invalid): error when creating "labs/11-modelconfig/manifests/03-cel-tu-choi.yaml": ModelConfig.api.kagent.dev "lab11-sai-tokenpassthrough" is invalid: spec: Invalid value: tokenPassthrough must be false if provider is Gemini;GeminiVertexAI;AnthropicVertexAI
+Error from server (Invalid): error when creating "labs/11-modelconfig/manifests/03-cel-tu-choi.yaml": ModelConfig.api.kagent.dev "lab11-sai-provider-block" is invalid: spec: Invalid value: provider.openAI must be nil if the provider is not OpenAI
+Error from server (Invalid): error when creating "labs/11-modelconfig/manifests/03-cel-tu-choi.yaml": ModelConfig.api.kagent.dev "lab11-sai-thieu-secret" is invalid: spec: Invalid value: apiKeySecret must be set if apiKeySecretKey is set
+Error from server (Invalid): error when creating "labs/11-modelconfig/manifests/03-cel-tu-choi.yaml": ModelConfig.api.kagent.dev "lab11-sai-hai-credential" is invalid: spec: Invalid value: at most one of the fields in [actorJwt apiKeySecret tokenPassthrough] may be set
+
+## D — Sai lúc reconcile, lúc chạy, harness không hợp
+$ kubectl apply -f $M/04-sai-luc-chay.yaml
+modelconfig.api.kagent.dev/lab11-secret-khong-co created
+modelconfig.api.kagent.dev/lab11-model-khong-co created
+agent.api.kagent.dev/lab11-secret-khong-co created
+agent.api.kagent.dev/lab11-model-khong-co created
+agent.api.kagent.dev/lab11-gemini-tren-codex created
+agent.api.kagent.dev/lab11-gemini-tren-claude created
+
+$ sleep 20
+
+$ kubectl -n kagent get agents.api.kagent.dev
+NAME                       READY   AGE
+lab11-flash                True    2m33s
+lab11-gemini-tren-claude   False   20s
+lab11-gemini-tren-codex    False   20s
+lab11-lite                 True    2m33s
+lab11-model-khong-co       True    20s
+lab11-secret-khong-co      False   20s
+
+== lab11-secret-khong-co
+ResolvedRefs: resolve ModelConfig "kagent/lab11-secret-khong-co": secret secret-khong-ton-tai not found
+Compatible: blocked by ResolvedRefs
+Ready: blocked by ResolvedRefs
+== lab11-gemini-tren-codex
+Compatible: Codex does not support ModelConfig provider "Gemini"
+Ready: blocked by Compatible
+== lab11-gemini-tren-claude
+Compatible: Claude does not support ModelConfig provider "Gemini"
+Ready: blocked by Compatible
+
+$ ask lab11-model-khong-co "Say hi"
+agent run failed: Error 404, Message: models/gemini-khong-ton-tai is not found for API version v1beta, or is not supported for generateContent. Call ModelService.ListModels to see the list of available models and their supported methods., Status: NOT_FOUND, Details: []
+Error: session task 01a2277d-585f-700a-a35a-8046bce98a45 ended in TASK_STATE_FAILED
+
+## E — ModelProviderConfig và endpoint tương thích OpenAI
+$ sed "s/type: OpenAI/type: Gemini/" $M/05-modelproviderconfig.yaml | kubectl apply --dry-run=server -f -
+The ModelProviderConfig "lab11-gemini-openai" is invalid: spec.type: Invalid value: "Gemini": only OpenAI-compatible discovery is supported
+
+$ kubectl apply -f $M/05-modelproviderconfig.yaml
+modelproviderconfig.api.kagent.dev/lab11-gemini-openai created
+
+$ sleep 60
+
+$ kubectl -n kagent get modelproviderconfigs.api.kagent.dev
+NAME                  TYPE     ENDPOINT                                                  MODELS   READY   AGE
+lab11-gemini-openai   OpenAI   https://generativelanguage.googleapis.com/v1beta/openai                    60s
+
+$ kubectl apply -f $M/06-openai-compat.yaml
+modelconfig.api.kagent.dev/lab11-gemini-qua-openai created
+modelconfig.api.kagent.dev/lab11-gemini-qua-openai-responses created
+agent.api.kagent.dev/lab11-openai-compat created
+agent.api.kagent.dev/lab11-openai-compat-codex created
+agent.api.kagent.dev/lab11-openai-responses-codex created
+
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab11-openai-compat agents.api.kagent.dev/lab11-openai-responses-codex --timeout=300s
+agent.api.kagent.dev/lab11-openai-compat condition met
+agent.api.kagent.dev/lab11-openai-responses-codex condition met
+
+$ kubectl -n kagent get agents.api.kagent.dev lab11-openai-compat-codex -o jsonpath='{.status.conditions[?(@.type=="Compatible")].message}{"\n"}'
+Codex OpenAI requires openAI.apiFormat responses
+
+$ ask lab11-openai-compat "Reply with exactly: pong"
+pong
+
+$ ask lab11-openai-responses-codex "Reply with exactly: pong"
+Codex execution failed: unexpected status 404 Not Found: Unknown error, url: https://generativelanguage.googleapis.com/v1beta/openai/responses
+Error: session task 01a2277e-fcb1-78c5-9cd8-6ad17b8edd08 ended in TASK_STATE_FAILED
+
+## Dọn dẹp
+$ kubectl delete -f $M/ --ignore-not-found
+modelconfig.api.kagent.dev "lab11-gemini-flash" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab11-lite" deleted from kagent namespace
+agent.api.kagent.dev "lab11-lite" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab11-flash" deleted from kagent namespace
+agent.api.kagent.dev "lab11-flash" deleted from kagent namespace
+modelconfig.api.kagent.dev "lab11-secret-khong-co" deleted from kagent namespace
+modelconfig.api.kagent.dev "lab11-model-khong-co" deleted from kagent namespace
+agent.api.kagent.dev "lab11-secret-khong-co" deleted from kagent namespace
+agent.api.kagent.dev "lab11-model-khong-co" deleted from kagent namespace
+agent.api.kagent.dev "lab11-gemini-tren-codex" deleted from kagent namespace
+agent.api.kagent.dev "lab11-gemini-tren-claude" deleted from kagent namespace
+modelproviderconfig.api.kagent.dev "lab11-gemini-openai" deleted from kagent namespace
+modelconfig.api.kagent.dev "lab11-gemini-qua-openai" deleted from kagent namespace
+modelconfig.api.kagent.dev "lab11-gemini-qua-openai-responses" deleted from kagent namespace
+agent.api.kagent.dev "lab11-openai-compat" deleted from kagent namespace
+agent.api.kagent.dev "lab11-openai-compat-codex" deleted from kagent namespace
+agent.api.kagent.dev "lab11-openai-responses-codex" deleted from kagent namespace
+
+$ kubectl -n kagent get agents.api.kagent.dev
+No resources found in kagent namespace.
+
+$ kagent agent session list
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+

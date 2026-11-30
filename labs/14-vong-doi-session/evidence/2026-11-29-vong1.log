@@ -1,0 +1,589 @@
+# Lab 14 — vòng kiểm 1 (2026-11-29), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng trình chạy trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i (rc của người dùng:
+# noclobber, extendedglob, alias cat=bat…); port-forward Terminal 1 chạy nền. Mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== runlab: 2026-11-29 22:11:16 · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1] Chuẩn bị
+$ mkdir -p .runs/grpcurl && cd .runs/grpcurl && V=1.9.4
+[exit=0  0.0s]
+$ curl -fsSLo g.tgz https://github.com/fullstorydev/grpcurl/releases/download/v$V/grpcurl_${V}_linux_x86_64.tar.gz
+[exit=0  0.9s]
+$ curl -fsSLo sums.txt https://github.com/fullstorydev/grpcurl/releases/download/v$V/grpcurl_${V}_checksums.txt
+[exit=0  0.8s]
+$ grep linux_x86_64.tar.gz sums.txt | sed "s/grpcurl_${V}_linux_x86_64.tar.gz/g.tgz/" | sha256sum -c - && tar -xzf g.tgz grpcurl && rm -f g.tgz sums.txt
+g.tgz: OK
+[exit=0  0.1s]
+$ cd ../.. && export PATH=$PWD/.runs/grpcurl:$PATH && grpcurl -version
+grpcurl v1.9.4
+[exit=0  0.0s]
+
+########## [khoi 2] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 3] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ export PATH=$PWD/.runs/grpcurl:$PATH      # grpcurl tải ở trên (vô hại nếu đã cài bằng dnf); kiểm tra: grpcurl -version
+[exit=0  0.0s]
+$ M=labs/14-vong-doi-session/manifests
+[exit=0  0.0s]
+$ ms() { date +%s%3N; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ # Liệt kê task của một Session qua A2A, với danh tính và (tuỳ chọn) token chia sẻ: doc <session> <user> [token]
+$ # (dùng mảng cho header để chạy đúng cả zsh lẫn bash; in nguyên văn nếu không phải JSON có tasks)
+$ doc() { local h=(-H 'A2A-Version: 1.0' -H "x-user-id: $2") out; [ -n "$3" ] && h+=(-H "x-share-token: $3")
+$         out=$(grpcurl -plaintext "${h[@]}" -d '{"tenant":"kagent/lab14-agent","contextId":"'"$1"'"}' localhost:8083 lf.a2a.v1.A2AService/ListTasks 2>&1)
+$         if echo "$out" | jq -e '.tasks' >/dev/null 2>&1; then echo "doc duoc $(echo "$out" | jq '.tasks | length') task"; else echo "$out" | head -3; fi; }
+[exit=0  0.0s]
+
+########## [khoi 4] A — Tạo, đọc, đổi tên, liệt kê
+$ kubectl apply -f $M/01-agent.yaml
+agent.api.kagent.dev/lab14-agent created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab14-agent --timeout=300s
+agent.api.kagent.dev/lab14-agent condition met
+[exit=0  8.8s]
+$ t=$(ms); SID=$(kagent agent session create --agent lab14-agent -o json | jq -r '.session.id'); echo "tao sau $(( $(ms) - t )) ms: $SID"
+tao sau 85 ms: 01a227dc-7913-7e43-b889-1fcfe3fc1db2
+[exit=0  0.1s]
+$ kagent agent invoke --session "$SID" --task "Remember the number 42. Reply OK."
+OK.
+[exit=0  1.1s]
+$ kagent agent session get "$SID" -o json | jq '.session'
+{
+  "id": "01a227dc-7913-7e43-b889-1fcfe3fc1db2",
+  "creator": "admin@kagent.dev",
+  "agent": {
+    "ref": {
+      "namespace": "kagent",
+      "name": "lab14-agent"
+    },
+    "uid": "b36d3f41-661e-4556-b783-1dba819f358b"
+  },
+  "preparedRevision": "9fde567feb9af0eee760c5fe046db6564b5bdc55854287297a4f2f412f48234c",
+  "a2aAuthority": "session-01a227dc-7913-7e43-b889-1fcfe3fc1db2.kagent.actors.resources.substrate.ate.dev",
+  "state": "RUNTIME_STATE_READY",
+  "operation": "RUNTIME_OPERATION_NONE",
+  "createdAt": "2026-11-29T15:11:30.069282Z",
+  "updatedAt": "2026-11-29T15:11:30.087267354Z",
+  "contextId": "01a227dc-7913-7e43-b889-1fcfe3fc1db2"
+}
+[exit=0  0.1s]
+$ # Đổi tên: CLI không có lệnh → gRPC
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'","name":"Lab 14 - phien thu"}' localhost:8083 kagent.api.v1.SessionService/UpdateSessionName
+{
+  "session": {
+    "id": "01a227dc-7913-7e43-b889-1fcfe3fc1db2",
+    "creator": "admin@kagent.dev",
+    "preparedRevision": "9fde567feb9af0eee760c5fe046db6564b5bdc55854287297a4f2f412f48234c",
+    "a2aAuthority": "session-01a227dc-7913-7e43-b889-1fcfe3fc1db2.kagent.actors.resources.substrate.ate.dev",
+    "state": "RUNTIME_STATE_READY",
+    "operation": "RUNTIME_OPERATION_NONE",
+    "createdAt": "2026-11-29T15:11:30.069282Z",
+    "updatedAt": "2026-11-29T15:11:31.320927469Z",
+    "name": "Lab 14 - phien thu",
+    "contextId": "01a227dc-7913-7e43-b889-1fcfe3fc1db2",
+    "agent": {
+      "ref": {
+        "namespace": "kagent",
+        "name": "lab14-agent"
+      },
+      "uid": "b36d3f41-661e-4556-b783-1dba819f358b"
+    }
+  }
+}
+[exit=0  0.0s]
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'"}' localhost:8083 kagent.api.v1.SessionService/GetSession | jq '.session | {id, name, creator, state, createdAt, updatedAt}'
+{
+  "id": "01a227dc-7913-7e43-b889-1fcfe3fc1db2",
+  "name": "Lab 14 - phien thu",
+  "creator": "admin@kagent.dev",
+  "state": "RUNTIME_STATE_READY",
+  "createdAt": "2026-11-29T15:11:30.069282Z",
+  "updatedAt": "2026-11-29T15:11:31.320927469Z"
+}
+[exit=0  0.0s]
+$ # Creator scoping
+$ kagent agent session list
++--------------------------------------+--------------------+-------+----------------------+
+| ID                                   | AGENT              | STATE | CREATED              |
++--------------------------------------+--------------------+-------+----------------------+
+| 01a227dc-7913-7e43-b889-1fcfe3fc1db2 | kagent/lab14-agent | READY | 2026-11-29T15:11:30Z |
++--------------------------------------+--------------------+-------+----------------------+
+[exit=0  0.1s]
+$ kagent agent session list --user-id khach@example.com
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ grpcurl -plaintext -H 'x-user-id: khach@example.com' -d '{"allCreators":true}' localhost:8083 kagent.api.v1.SessionService/ListSessions | jq '[.sessions[]? | {id, creator, name}]'
+[
+  {
+    "id": "01a227dc-7913-7e43-b889-1fcfe3fc1db2",
+    "creator": "admin@kagent.dev",
+    "name": "Lab 14 - phien thu"
+  }
+]
+[exit=0  0.0s]
+
+########## [khoi 5] B — Chia sẻ Session
+$ # 1. Share KHÔNG đặt ttl (shareMaxTtl đang là mặc định 0s)
+$ S1=$(grpcurl -plaintext -d '{"sessionId":"'"$SID"'"}' localhost:8083 kagent.api.v1.SessionService/CreateSessionShare)
+[exit=0  0.0s]
+$ echo "$S1" | jq '.share'
+{
+  "id": "01a227dc-7ec0-7a96-970e-edbcb284d051",
+  "sessionId": "01a227dc-7913-7e43-b889-1fcfe3fc1db2",
+  "createdAt": "2026-11-29T15:11:31.520715504Z"
+}
+[exit=0  0.0s]
+$ TOKEN1=$(echo "$S1" | jq -r '.token'); SHARE1=$(echo "$S1" | jq -r '.share.id')
+[exit=0  0.0s]
+$ # 2. Ai đọc được Session?
+$ doc "$SID" khach@example.com "$TOKEN1"     # người lạ CÓ token
+doc duoc 1 task
+[exit=0  0.0s]
+$ doc "$SID" khach@example.com               # người lạ KHÔNG token
+ERROR:
+  Code: NotFound
+  Message: task not found
+[exit=0  0.0s]
+$ doc "$SID" admin@kagent.dev                # tự khai là chủ Session, không token
+doc duoc 1 task
+[exit=0  0.0s]
+$ # 3. Người cầm token thử GỬI tin nhắn
+$ grpcurl -plaintext -H 'A2A-Version: 1.0' -H 'x-user-id: khach@example.com' -H "x-share-token: $TOKEN1" \
+$   -d '{"tenant":"kagent/lab14-agent","message":{"messageId":"'"$(uuidgen)"'","role":"ROLE_USER","contextId":"'"$SID"'","parts":[{"text":"Hello"}]}}' \
+$   localhost:8083 lf.a2a.v1.A2AService/SendMessage
+ERROR:
+  Code: PermissionDenied
+  Message: permission denied
+  Details:
+  1)	{
+    	  "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+    	  "domain": "a2a-protocol.org",
+    	  "reason": "UNAUTHORIZED"
+    	}
+[exit=71  0.0s]
+$ # 4. Liệt kê rồi thu hồi share
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'"}' localhost:8083 kagent.api.v1.SessionService/ListSessionShares
+{
+  "shares": [
+    {
+      "id": "01a227dc-7ec0-7a96-970e-edbcb284d051",
+      "sessionId": "01a227dc-7913-7e43-b889-1fcfe3fc1db2",
+      "createdAt": "2026-11-29T15:11:31.520715504Z"
+    }
+  ],
+  "page": {}
+}
+[exit=0  0.0s]
+$ grpcurl -plaintext -d '{"shareId":"'"$SHARE1"'"}' localhost:8083 kagent.api.v1.SessionService/RevokeSessionShare
+{}
+[exit=0  0.0s]
+$ doc "$SID" khach@example.com "$TOKEN1"     # sau khi thu hồi
+Error invoking method "lf.a2a.v1.A2AService/ListTasks": rpc error: code = PermissionDenied desc = failed to query for service descriptor "lf.a2a.v1.A2AService": invalid or expired share token
+[exit=0  0.0s]
+$ # 5. Share CÓ ttl 30 giây
+$ S2=$(grpcurl -plaintext -d '{"sessionId":"'"$SID"'","ttl":"30s"}' localhost:8083 kagent.api.v1.SessionService/CreateSessionShare)
+[exit=0  0.0s]
+$ echo "$S2" | jq '.share'; TOKEN2=$(echo "$S2" | jq -r '.token')
+{
+  "id": "01a227dc-7fba-7909-91e4-a3e6add9c6ff",
+  "sessionId": "01a227dc-7913-7e43-b889-1fcfe3fc1db2",
+  "createdAt": "2026-11-29T15:11:31.770610040Z",
+  "expiresAt": "2026-11-29T15:12:01.770592Z"
+}
+[exit=0  0.0s]
+$ doc "$SID" khach@example.com "$TOKEN2"     # còn hạn
+doc duoc 1 task
+[exit=0  0.0s]
+$ sleep 35
+[exit=0  35.0s]
+$ doc "$SID" khach@example.com "$TOKEN2"     # đã hết hạn
+Error invoking method "lf.a2a.v1.A2AService/ListTasks": rpc error: code = PermissionDenied desc = failed to query for service descriptor "lf.a2a.v1.A2AService": invalid or expired share token
+[exit=0  0.0s]
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'"}' localhost:8083 kagent.api.v1.SessionService/ListSessionShares
+{
+  "shares": [
+    {
+      "id": "01a227dc-7fba-7909-91e4-a3e6add9c6ff",
+      "sessionId": "01a227dc-7913-7e43-b889-1fcfe3fc1db2",
+      "createdAt": "2026-11-29T15:11:31.770610040Z",
+      "expiresAt": "2026-11-29T15:12:01.770592Z"
+    }
+  ],
+  "page": {}
+}
+[exit=0  0.0s]
+(theo README: chay lai port-forward o Terminal 1)
+
+########## [khoi 6] C — Giới hạn của operator và Session nhàn rỗi
+$ helm upgrade kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent --version 1.0.1 -n kagent --reuse-values \
+$   --set config.sessions.idleTtl=120s --set config.sessions.expirationInterval=15s --set config.sessions.shareMaxTtl=300s
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+Release "kagent" has been upgraded. Happy Helming!
+NAME: kagent
+LAST DEPLOYED: Sun Nov 29 22:12:12 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 3
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+################################################################################
+#                            KAGENT DEPLOYED                                  #
+################################################################################
+
+Kagent has been successfully deployed to namespace: kagent
+
+ACCESSING THE UI:
+  1. Forward the UI service port:
+     kubectl -n kagent port-forward service/kagent-ui 8080:8080
+
+  2. Open your browser and visit:
+     http://localhost:8080
+
+ACCESSING THE CONTROLLER:
+  kubectl -n kagent port-forward service/kagent-controller 8083:8083
+
+  API and gateway URL: http://localhost:8083
+
+The controller port serves native gRPC, gRPC-Web, A2A, MCP, and health.
+
+DEPLOYED COMPONENTS:
+  - Controller: kagent-controller (manages Kubernetes resources)
+  - Engine: kagent-engine (AI agent runtime)
+  - UI: kagent-ui (web interface)
+ENABLED TOOLS:
+  - Tool Server: Kagent's Built-in tools
+
+USEFUL COMMANDS:
+  # View all kagent resources
+  kubectl -n kagent get agents,agenttemplates,harnesses,modelconfigs,remotemcpservers
+
+  # Get agent templates and harnesses
+  kubectl -n kagent get agents,agenttemplates,harnesses
+
+  # View logs
+  kubectl -n kagent logs -l app.kubernetes.io/name=kagent -f
+
+TROUBLESHOOTING:
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+[exit=0  2.6s]
+$ kubectl -n kagent rollout status deploy/kagent-controller --timeout=300s
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-controller" successfully rolled out
+[exit=0  16.1s]
+$ kubectl -n kagent get configmap kagent-controller -o jsonpath='{.data.controller\.yaml}' | yq '.sessions'
+expirationInterval: 15s
+idleTtl: 120s
+shareMaxTtl: 300s
+[exit=0  0.1s]
+(theo README: chay lai port-forward o Terminal 1)
+
+########## [khoi 7] C — Giới hạn của operator và Session nhàn rỗi
+$ # shareMaxTtl = 300s
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'","ttl":"3600s"}' localhost:8083 kagent.api.v1.SessionService/CreateSessionShare
+ERROR:
+  Code: InvalidArgument
+  Message: share ttl must not exceed 5m0s
+[exit=67  0.0s]
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'"}' localhost:8083 kagent.api.v1.SessionService/CreateSessionShare | jq '.share'
+{
+  "id": "01a227dd-71cf-70dd-81e3-44cf5d806202",
+  "sessionId": "01a227dc-7913-7e43-b889-1fcfe3fc1db2",
+  "createdAt": "2026-11-29T15:12:33.743137641Z",
+  "expiresAt": "2026-11-29T15:17:33.743057Z"
+}
+[exit=0  0.0s]
+$ # idleTtl = 120s: Session mới, không hỏi gì, chờ tới khi bị xoá
+$ SID2=$(kagent agent session create --agent lab14-agent -o json | jq -r '.session.id'); t=$(ms); echo "$SID2"
+01a227dd-720f-7738-b45a-c441e49d9799
+[exit=0  0.5s]
+$ until ! kagent agent session get "$SID2" >/dev/null 2>&1; do sleep 5; done; echo "SID2 bi xoa sau $(( ($(ms) - t) / 1000 )) s"
+SID2 bi xoa sau 136 s
+[exit=0  136.8s]
+$ kagent agent session list
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ grpcurl -plaintext -d '{"sessionId":"'"$SID"'"}' localhost:8083 kagent.api.v1.SessionService/ListSessionShares
+{
+  "page": {}
+}
+[exit=0  0.0s]
+
+########## [khoi 8] C — Giới hạn của operator và Session nhàn rỗi
+$ source .env && ./scripts/kagent-setup.sh
+
+==> Tao namespace kagent va podcertificate-controller-system
+
+==> Kiem tra user.max_user_namespaces tren cac node (gVisor can > 0)
+  talos-6db-877: user.max_user_namespaces=11255
+  talos-aoa-pf2: user.max_user_namespaces=11255
+
+==> Tao mat khau Postgres (giu nguyen neu da co)
+
+==> Trien khai Postgres (pgvector/pgvector:pg16, PVC 2Gi)
+service/kagent-postgres unchanged
+statefulset.apps/kagent-postgres configured
+
+==> Cho Postgres san sang (toi da 300s)
+partitioned roll out complete: 1 new pods have been updated...
+
+==> Cai CRD: kagent-crds va substrate-crds (phien ban 1.0.1 / 1.0.0)
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent-crds:1.0.1
+Digest: sha256:6fda1c3d10ebc67b7e38dc8361700aebbe5ee73fcc205c5fd2cc2de9e1b85eeb
+Release "kagent-crds" has been upgraded. Happy Helming!
+NAME: kagent-crds
+LAST DEPLOYED: Sun Nov 29 22:14:59 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 3
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-crds:1.0.0
+Digest: sha256:2d1b331c4774dcb88d2d5ebcb017b294a43b4bfb5abeca719534bbc73c14c8d4
+Release "substrate-crds" has been upgraded. Happy Helming!
+NAME: substrate-crds
+LAST DEPLOYED: Sun Nov 29 22:15:01 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 3
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+
+==> Chuan bi kubectl-ate v1.0.0 (kiem tra sha256)
+  dung lai $HOME/bin/kubectl-ate (khop sha256 cua v1.0.0)
+
+==> Tao cac signer pool (bo qua pool da ton tai)
+
+==> Cau hinh xac thuc cho Agent Substrate API
+  issuer: https://192.168.1.201:6443
+  loai issuer: in-cluster (doi bang ISSUER_TYPE=in-cluster|external neu sai)
+
+==> Cai PodCertificate controller (substrate-podcert)
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-podcert:1.0.0
+Digest: sha256:b21ec973ad28c9a417ce7167269bdf403a338ce96ff72cd422b5da987f9247cd
+I1129 22:15:05.587944  486254 warnings.go:107] "Warning: would violate PodSecurity \"restricted:latest\": seccompProfile (pod or container \"controller\" must set securityContext.seccompProfile.type to \"RuntimeDefault\" or \"Localhost\")"
+Release "substrate-podcert" has been upgraded. Happy Helming!
+NAME: substrate-podcert
+LAST DEPLOYED: Sun Nov 29 22:15:05 2026
+NAMESPACE: podcertificate-controller-system
+STATUS: deployed
+REVISION: 3
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+
+==> Chay setup.sql chinh thuc cua kagent (schema kagent)
+psql:<stdin>:118: NOTICE:  role "kagent_owner_user" has already been granted membership in role "kagent_owner" by role "kagent"
+psql:<stdin>:118: NOTICE:  role "kagent_readwrite_user" has already been granted membership in role "kagent_readwrite" by role "kagent"
+DO
+
+==> Chay setup.sql chinh thuc cua Agent Substrate (schema substrate)
+psql:<stdin>:89: NOTICE:  role "substrate_owner_user" has already been granted membership in role "substrate_owner" by role "kagent"
+psql:<stdin>:89: NOTICE:  role "substrate_readwrite_user" has already been granted membership in role "substrate_readwrite" by role "kagent"
+DO
+
+==> Tao extension pgvector cho memory dai han (schema extensions)
+psql:<stdin>:1: NOTICE:  schema "extensions" already exists, skipping
+psql:<stdin>:2: NOTICE:  extension "vector" already exists, skipping
+
+==> Tao Secret ket noi database (kagent va substrate)
+
+==> Noi long PodSecurity cho namespace ate-system (enforce=privileged) de atelet dung duoc hostPath
+
+==> Tao thong tin dang nhap object store (rustfs local, khong phai AWS)
+
+==> Cai atelet (release phai ten dung 'substrate-atelet')
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-atelet:1.0.0
+Digest: sha256:d1f92b24afe45c34b87f56446fb450f46c3e13869951df475867c7096ddf403f
+Release "substrate-atelet" has been upgraded. Happy Helming!
+NAME: substrate-atelet
+LAST DEPLOYED: Sun Nov 29 22:15:09 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 3
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+daemon set "atelet" successfully rolled out
+
+==> Cai Substrate control plane + data plane (release phai ten dung 'substrate')
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate:1.0.0
+Digest: sha256:2098ad8f79e8d00ffe5647286745ed1bf65531ce0b930175d83c8645345ac546
+Release "substrate" has been upgraded. Happy Helming!
+NAME: substrate
+LAST DEPLOYED: Sun Nov 29 22:15:11 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 3
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+substrate v1.0.0 installed with mTLS and PostgreSQL
+
+REQUIRED Kubernetes feature gates:
+  - ClusterTrustBundle
+  - ClusterTrustBundleProjection
+  - PodCertificateRequest
+The certificates.k8s.io/v1beta1 API must also be enabled.
+NAME                                       READY   STATUS      RESTARTS   AGE
+ate-api-server-c7b54958-mnbnc              2/2     Running     0          13m
+ate-api-server-c7b54958-p9q62              2/2     Running     0          13m
+ate-controller-84d4d99bbb-hnfh7            1/1     Running     0          13m
+ate-idp-server-85cfb75cfb-f98lw            1/1     Running     0          13m
+ate-idp-server-85cfb75cfb-xrrcz            1/1     Running     0          13m
+atelet-9mqkq                               2/2     Running     0          14m
+atelet-wl8rs                               2/2     Running     0          14m
+atenet-egress-787d98dc77-2c6cc             1/1     Running     0          13m
+atenet-router-556c5ff957-sbrfd             1/1     Running     0          13m
+k8s-credential-provider-6946fd687c-ljjzs   1/1     Running     0          13m
+rustfs-545745bdf6-744xc                    1/1     Running     0          13m
+rustfs-bucket-init-8gjg8                   0/1     Completed   0          13m
+
+==> Tao Secret API key cho provider gemini
+
+==> Xac dinh guest image cho Sandbox
+  guestImage: ghcr.io/kagent-dev/kagent/sandbox-guest@sha256:16e84a2285119ce02cc6ba45ea7f68181eb1527335de85477614fb9a6b5ecf03
+
+==> Cai kagent 1.0.1 (values: scripts/values/kagent.yaml)
+  provider: gemini | harnesses: bat | memory (vectorEnabled): true | grpcReflection: bat
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+Release "kagent" has been upgraded. Happy Helming!
+NAME: kagent
+LAST DEPLOYED: Sun Nov 29 22:15:15 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 4
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+################################################################################
+#                            KAGENT DEPLOYED                                  #
+################################################################################
+
+Kagent has been successfully deployed to namespace: kagent
+
+ACCESSING THE UI:
+  1. Forward the UI service port:
+     kubectl -n kagent port-forward service/kagent-ui 8080:8080
+
+  2. Open your browser and visit:
+     http://localhost:8080
+
+ACCESSING THE CONTROLLER:
+  kubectl -n kagent port-forward service/kagent-controller 8083:8083
+
+  API and gateway URL: http://localhost:8083
+
+The controller port serves native gRPC, gRPC-Web, A2A, MCP, and health.
+
+DEPLOYED COMPONENTS:
+  - Controller: kagent-controller (manages Kubernetes resources)
+  - Engine: kagent-engine (AI agent runtime)
+  - UI: kagent-ui (web interface)
+ENABLED TOOLS:
+  - Tool Server: Kagent's Built-in tools
+
+USEFUL COMMANDS:
+  # View all kagent resources
+  kubectl -n kagent get agents,agenttemplates,harnesses,modelconfigs,remotemcpservers
+
+  # Get agent templates and harnesses
+  kubectl -n kagent get agents,agenttemplates,harnesses
+
+  # View logs
+  kubectl -n kagent logs -l app.kubernetes.io/name=kagent -f
+
+TROUBLESHOOTING:
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+
+==> Cho controller san sang (toi da 300s)
+Waiting for deployment "kagent-controller" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "kagent-controller" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-controller" successfully rolled out
+
+==> kagent CLI v1.0.1 da co trong $HOME/bin - khong tai lai
+
+==> Cai kubectl-ate v1.0.0 (da kiem tra sha256) vao $HOME/bin
+  kubectl-ate installed into /home/nam/bin/kubectl-ate (dung: kubectl ate ...)
+
+==> Kiem tra (tai lieu muc 4)
+NAME                                 READY   STATUS      RESTARTS   AGE
+kagent-controller-6697496888-th4s2   1/1     Running     0          16s
+kagent-controller-7f778bf748-sf56l   0/1     Completed   0          3m20s
+kagent-default-679c58c6cb-l7rr5      1/1     Running     0          13m
+kagent-postgres-0                    1/1     Running     0          14m
+kagent-tools-5b7c6fbcc5-qgq7z        1/1     Running     0          13m
+kagent-ui-5999c9c797-fps9k           1/1     Running     0          13m
+NAME                                       READY   STATUS      RESTARTS   AGE
+ate-api-server-c7b54958-mnbnc              2/2     Running     0          14m
+ate-api-server-c7b54958-p9q62              2/2     Running     0          14m
+ate-controller-84d4d99bbb-hnfh7            1/1     Running     0          14m
+ate-idp-server-85cfb75cfb-f98lw            1/1     Running     0          14m
+ate-idp-server-85cfb75cfb-xrrcz            1/1     Running     0          14m
+atelet-9mqkq                               2/2     Running     0          14m
+atelet-wl8rs                               2/2     Running     0          14m
+atenet-egress-787d98dc77-2c6cc             1/1     Running     0          14m
+atenet-router-556c5ff957-sbrfd             1/1     Running     0          14m
+k8s-credential-provider-6946fd687c-ljjzs   1/1     Running     0          14m
+rustfs-545745bdf6-744xc                    1/1     Running     0          14m
+rustfs-bucket-init-8gjg8                   0/1     Completed   0          14m
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   1         1          1       gvisor-default   True       13m
+NAME                                    AGE
+harness.api.kagent.dev/claude-default   13m
+harness.api.kagent.dev/codex-default    13m
+harness.api.kagent.dev/kagent-default   13m
+
+NAME                                              PROVIDER   MODEL
+modelconfig.api.kagent.dev/default-model-config   Gemini     gemini-3.5-flash-lite
+
+Ky vong: moi pod Running (rustfs-bucket-init la Completed); WorkerPool kagent-default co 1 replica ready;
+co Harness kagent-default / codex-default / claude-default; ModelConfig default-model-config dung gemini.
+Luu y: Gemini chi chay tren harness kagent (va byo) - Agent dung codex-default/claude-default
+voi ModelConfig Gemini se bao Compatible=False.
+
+Mo giao dien:
+  kubectl -n kagent port-forward svc/kagent-ui 8082:8080   ->  http://localhost:8082
+
+Kiem tra: ./scripts/kagent-verify.sh
+Xoa het:  ./scripts/kagent-cleanup.sh
+[exit=0  42.4s]
+(theo README: chay lai port-forward o Terminal 1)
+
+########## [khoi 9] Dọn dẹp
+$ kubectl -n kagent delete -f $M/01-agent.yaml --ignore-not-found
+agent.api.kagent.dev "lab14-agent" deleted from kagent namespace
+[exit=0  0.0s]
+$ kagent agent session list          # còn Session nào thì: del <ID>
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ # Nếu chưa chạy lại setup ở cuối bước C: source .env && ./scripts/kagent-setup.sh
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== runlab xong: 2026-11-29 22:15:37

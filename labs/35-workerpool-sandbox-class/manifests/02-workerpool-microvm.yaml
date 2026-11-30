@@ -1,0 +1,11 @@
+# WorkerPool class microvm, 0 replica (không tạo pod nào) — chỉ để xem lỗi khi cụm chưa có SandboxConfig microvm.
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: lab35-microvm
+  namespace: kagent
+spec:
+  replicas: 0
+  workerImage: ghcr.io/kagent-dev/substrate/ateworker-microvm:v1.0.1
+  sandboxClasses:
+    - name: microvm

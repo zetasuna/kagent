@@ -1,0 +1,241 @@
+
+[1;34m==> Tao namespace kagent va podcertificate-controller-system[0m
+
+[1;34m==> Kiem tra user.max_user_namespaces tren cac node (gVisor can > 0)[0m
+  talos-6db-877: user.max_user_namespaces=11255
+  talos-aoa-pf2: user.max_user_namespaces=11255
+
+[1;34m==> Tao mat khau Postgres (giu nguyen neu da co)[0m
+
+[1;34m==> Trien khai Postgres (pgvector/pgvector:pg16, PVC 2Gi)[0m
+service/kagent-postgres unchanged
+statefulset.apps/kagent-postgres configured
+
+[1;34m==> Cho Postgres san sang (toi da 300s)[0m
+partitioned roll out complete: 1 new pods have been updated...
+
+[1;34m==> Cai CRD: kagent-crds va substrate-crds (phien ban 1.0.1 / 1.0.0)[0m
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent-crds:1.0.1
+Digest: sha256:6fda1c3d10ebc67b7e38dc8361700aebbe5ee73fcc205c5fd2cc2de9e1b85eeb
+Release "kagent-crds" has been upgraded. Happy Helming!
+NAME: kagent-crds
+LAST DEPLOYED: Sun Nov 29 20:19:53 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 2
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-crds:1.0.0
+Digest: sha256:2d1b331c4774dcb88d2d5ebcb017b294a43b4bfb5abeca719534bbc73c14c8d4
+Release "substrate-crds" has been upgraded. Happy Helming!
+NAME: substrate-crds
+LAST DEPLOYED: Sun Nov 29 20:19:55 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 2
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+
+[1;34m==> Chuan bi kubectl-ate v1.0.0 (kiem tra sha256)[0m
+  dung lai $HOME/bin/kubectl-ate (khop sha256 cua v1.0.0)
+
+[1;34m==> Tao cac signer pool (bo qua pool da ton tai)[0m
+
+[1;34m==> Cau hinh xac thuc cho Agent Substrate API[0m
+  issuer: https://192.168.1.201:6443
+  loai issuer: in-cluster (doi bang ISSUER_TYPE=in-cluster|external neu sai)
+
+[1;34m==> Cai PodCertificate controller (substrate-podcert)[0m
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-podcert:1.0.0
+Digest: sha256:b21ec973ad28c9a417ce7167269bdf403a338ce96ff72cd422b5da987f9247cd
+I1129 20:19:58.950495  468096 warnings.go:107] "Warning: would violate PodSecurity \"restricted:latest\": seccompProfile (pod or container \"controller\" must set securityContext.seccompProfile.type to \"RuntimeDefault\" or \"Localhost\")"
+Release "substrate-podcert" has been upgraded. Happy Helming!
+NAME: substrate-podcert
+LAST DEPLOYED: Sun Nov 29 20:19:58 2026
+NAMESPACE: podcertificate-controller-system
+STATUS: deployed
+REVISION: 2
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+
+[1;34m==> Chay setup.sql chinh thuc cua kagent (schema kagent)[0m
+psql:<stdin>:118: NOTICE:  role "kagent_owner_user" has already been granted membership in role "kagent_owner" by role "kagent"
+psql:<stdin>:118: NOTICE:  role "kagent_readwrite_user" has already been granted membership in role "kagent_readwrite" by role "kagent"
+DO
+
+[1;34m==> Chay setup.sql chinh thuc cua Agent Substrate (schema substrate)[0m
+psql:<stdin>:89: NOTICE:  role "substrate_owner_user" has already been granted membership in role "substrate_owner" by role "kagent"
+psql:<stdin>:89: NOTICE:  role "substrate_readwrite_user" has already been granted membership in role "substrate_readwrite" by role "kagent"
+DO
+
+[1;34m==> Tao extension pgvector cho memory dai han (schema extensions)[0m
+psql:<stdin>:1: NOTICE:  schema "extensions" already exists, skipping
+psql:<stdin>:2: NOTICE:  extension "vector" already exists, skipping
+
+[1;34m==> Tao Secret ket noi database (kagent va substrate)[0m
+
+[1;34m==> Noi long PodSecurity cho namespace ate-system (enforce=privileged) de atelet dung duoc hostPath[0m
+
+[1;34m==> Tao thong tin dang nhap object store (rustfs local, khong phai AWS)[0m
+
+[1;34m==> Cai atelet (release phai ten dung 'substrate-atelet')[0m
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate-atelet:1.0.0
+Digest: sha256:d1f92b24afe45c34b87f56446fb450f46c3e13869951df475867c7096ddf403f
+Release "substrate-atelet" has been upgraded. Happy Helming!
+NAME: substrate-atelet
+LAST DEPLOYED: Sun Nov 29 20:20:02 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 2
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+daemon set "atelet" successfully rolled out
+
+[1;34m==> Cai Substrate control plane + data plane (release phai ten dung 'substrate')[0m
+Pulled: ghcr.io/kagent-dev/substrate/helm/substrate:1.0.0
+Digest: sha256:2098ad8f79e8d00ffe5647286745ed1bf65531ce0b930175d83c8645345ac546
+Release "substrate" has been upgraded. Happy Helming!
+NAME: substrate
+LAST DEPLOYED: Sun Nov 29 20:20:04 2026
+NAMESPACE: ate-system
+STATUS: deployed
+REVISION: 2
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+substrate v1.0.0 installed with mTLS and PostgreSQL
+
+REQUIRED Kubernetes feature gates:
+  - ClusterTrustBundle
+  - ClusterTrustBundleProjection
+  - PodCertificateRequest
+The certificates.k8s.io/v1beta1 API must also be enabled.
+NAME                                       READY   STATUS      RESTARTS   AGE
+ate-api-server-c7b54958-72x9r              2/2     Running     0          74s
+ate-api-server-c7b54958-h6vg9              2/2     Running     0          74s
+ate-controller-84d4d99bbb-kttfz            1/1     Running     0          74s
+ate-idp-server-85cfb75cfb-ktzss            1/1     Running     0          74s
+ate-idp-server-85cfb75cfb-sbssb            1/1     Running     0          74s
+atelet-bsjkz                               2/2     Running     0          93s
+atelet-t7bsw                               2/2     Running     0          93s
+atenet-egress-787d98dc77-9lxsj             1/1     Running     0          74s
+atenet-router-556c5ff957-gt6fh             1/1     Running     0          74s
+k8s-credential-provider-6946fd687c-xqxrx   1/1     Running     0          74s
+rustfs-545745bdf6-xxg97                    1/1     Running     0          74s
+rustfs-bucket-init-lbxnx                   0/1     Completed   0          74s
+
+[1;34m==> Tao Secret API key cho provider gemini[0m
+
+[1;34m==> Xac dinh guest image cho Sandbox[0m
+  guestImage: ghcr.io/kagent-dev/kagent/sandbox-guest@sha256:16e84a2285119ce02cc6ba45ea7f68181eb1527335de85477614fb9a6b5ecf03
+
+[1;34m==> Cai kagent 1.0.1 (values: scripts/values/kagent.yaml)[0m
+  provider: gemini | harnesses: bat | memory (vectorEnabled): true | grpcReflection: bat
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+Release "kagent" has been upgraded. Happy Helming!
+NAME: kagent
+LAST DEPLOYED: Sun Nov 29 20:20:09 2026
+NAMESPACE: kagent
+STATUS: deployed
+REVISION: 2
+DESCRIPTION: Upgrade complete
+TEST SUITE: None
+NOTES:
+################################################################################
+#                            KAGENT DEPLOYED                                  #
+################################################################################
+
+Kagent has been successfully deployed to namespace: kagent
+
+ACCESSING THE UI:
+  1. Forward the UI service port:
+     kubectl -n kagent port-forward service/kagent-ui 8080:8080
+
+  2. Open your browser and visit:
+     http://localhost:8080
+
+ACCESSING THE CONTROLLER:
+  kubectl -n kagent port-forward service/kagent-controller 8083:8083
+
+  API and gateway URL: http://localhost:8083
+
+The controller port serves native gRPC, gRPC-Web, A2A, MCP, and health.
+
+DEPLOYED COMPONENTS:
+  - Controller: kagent-controller (manages Kubernetes resources)
+  - Engine: kagent-engine (AI agent runtime)
+  - UI: kagent-ui (web interface)
+ENABLED TOOLS:
+  - Tool Server: Kagent's Built-in tools
+
+USEFUL COMMANDS:
+  # View all kagent resources
+  kubectl -n kagent get agents,agenttemplates,harnesses,modelconfigs,remotemcpservers
+
+  # Get agent templates and harnesses
+  kubectl -n kagent get agents,agenttemplates,harnesses
+
+  # View logs
+  kubectl -n kagent logs -l app.kubernetes.io/name=kagent -f
+
+TROUBLESHOOTING:
+  - Check pod status: kubectl -n kagent get pods
+  - View events: kubectl -n kagent get events --sort-by='.lastTimestamp'
+  - Controller logs: kubectl -n kagent logs -l app.kubernetes.io/component=controller -f
+DOCUMENTATION:
+  Visit https://kagent.dev for comprehensive documentation and examples.
+################################################################################
+
+[1;34m==> Cho controller san sang (toi da 300s)[0m
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "kagent-controller" rollout to finish: 1 old replicas are pending termination...
+deployment "kagent-controller" successfully rolled out
+
+[1;34m==> kagent CLI v1.0.1 da co trong $HOME/bin - khong tai lai[0m
+
+[1;34m==> Cai kubectl-ate v1.0.0 (da kiem tra sha256) vao $HOME/bin[0m
+  kubectl-ate installed into /home/nam/bin/kubectl-ate (dung: kubectl ate ...)
+
+[1;34m==> Kiem tra (tai lieu muc 4)[0m
+NAME                                 READY   STATUS      RESTARTS   AGE
+kagent-controller-5b497d65fb-9p6z2   1/1     Running     0          16s
+kagent-controller-d855dc7c8-g7x5m    0/1     Completed   0          64s
+kagent-default-679c58c6cb-9hxjz      1/1     Running     0          64s
+kagent-postgres-0                    1/1     Running     0          2m20s
+kagent-tools-5b7c6fbcc5-s4zpt        1/1     Running     0          64s
+kagent-ui-5999c9c797-wblww           1/1     Running     0          64s
+NAME                                       READY   STATUS      RESTARTS   AGE
+ate-api-server-c7b54958-72x9r              2/2     Running     0          94s
+ate-api-server-c7b54958-h6vg9              2/2     Running     0          94s
+ate-controller-84d4d99bbb-kttfz            1/1     Running     0          94s
+ate-idp-server-85cfb75cfb-ktzss            1/1     Running     0          94s
+ate-idp-server-85cfb75cfb-sbssb            1/1     Running     0          94s
+atelet-bsjkz                               2/2     Running     0          113s
+atelet-t7bsw                               2/2     Running     0          113s
+atenet-egress-787d98dc77-9lxsj             1/1     Running     0          94s
+atenet-router-556c5ff957-gt6fh             1/1     Running     0          94s
+k8s-credential-provider-6946fd687c-xqxrx   1/1     Running     0          94s
+rustfs-545745bdf6-xxg97                    1/1     Running     0          94s
+rustfs-bucket-init-lbxnx                   0/1     Completed   0          94s
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   1         1          1       gvisor-default   True       64s
+NAME                                    AGE
+harness.api.kagent.dev/claude-default   64s
+harness.api.kagent.dev/codex-default    64s
+harness.api.kagent.dev/kagent-default   64s
+
+NAME                                              PROVIDER   MODEL
+modelconfig.api.kagent.dev/default-model-config   Gemini     gemini-3.5-flash-lite
+
+Ky vong: moi pod Running (rustfs-bucket-init la Completed); WorkerPool kagent-default co 1 replica ready;
+co Harness kagent-default / codex-default / claude-default; ModelConfig default-model-config dung gemini.
+Luu y: Gemini chi chay tren harness kagent (va byo) - Agent dung codex-default/claude-default
+voi ModelConfig Gemini se bao Compatible=False.
+
+Mo giao dien:
+  kubectl -n kagent port-forward svc/kagent-ui 8082:8080   ->  http://localhost:8082
+
+Kiem tra: ./scripts/kagent-verify.sh
+Xoa het:  ./scripts/kagent-cleanup.sh
+EXIT=0  40 s

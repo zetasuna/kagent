@@ -1,0 +1,4 @@
+# Values cho `kagent install` (CLI) — theo setup/installation#install-kagent: bật gRPC reflection để dùng grpcurl.
+config:
+  server:
+    grpcReflection: true

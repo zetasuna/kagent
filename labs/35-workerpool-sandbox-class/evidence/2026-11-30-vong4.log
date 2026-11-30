@@ -1,0 +1,298 @@
+# Lab 35 — vong4 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 10:46:33 · labs/35-workerpool-sandbox-class/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 39] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 43] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ export PATH=$PWD/.runs/grpcurl:$PATH      # grpcurl tải ở lab 14 (vô hại nếu đã cài bằng dnf)
+[exit=0  0.0s]
+$ M=labs/35-workerpool-sandbox-class/manifests
+[exit=0  0.0s]
+$ ms() { date +%s%3N; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ moi() { kagent agent session create --agent "$1" -o json | jq -r '.session.id'; }
+[exit=0  0.0s]
+$ # noi $S "cau hoi": hỏi tiếp trong Session có sẵn; gặp 429/503 thì chờ 60 s rồi hỏi lại (tối đa 4 lần)
+$ noi() { local out i; for i in 1 2 3 4; do out=$(kagent agent invoke --session "$1" --task "$2" 2>&1); printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ sys() { grpcurl -plaintext -d "$2" localhost:8083 kagent.api.v1.SystemService/$1; }
+[exit=0  0.0s]
+$ wp() { kubectl -n kagent get workerpools.ate.dev; }
+[exit=0  0.0s]
+$ # theo_worker <sid>: mỗi pod Worker đã restore Actor của Session bao nhiêu lần
+$ theo_worker() { local p; for p in $(kubectl -n kagent get pods -l ate.dev/worker-pool=kagent-default -o name); do
+$   printf '%s %s: ' "$p" "$(kubectl -n kagent get $p -o jsonpath='{.spec.nodeName}')"
+$   kubectl -n kagent logs $p --all-containers --tail=-1 2>/dev/null | jq -cR --arg a "session-$1" 'fromjson? | objects | select(.labels["ate.actor.name"] == $a and .message == "Actor restoring")' | wc -l; done; }
+[exit=0  0.0s]
+$ # restore <sid>: mọi lần restore Actor của Session theo atelet (mỗi node một pod): loại snapshot, tổng thời gian và thời gian
+$ #   giải nén image (giây)
+$ #   kind local = checkpoint còn trên node, latest = snapshot bền tải từ object storage
+$ restore() { kubectl -n ate-system logs -l app=atelet --all-containers --since=30m --tail=-1 --prefix 2>/dev/null | grep -F "session-$1" | grep -F 'Restore timing breakdown' |
+$   sed -E 's/^\[pod\/([^/]+)\/[^]]*\] /\1 /' | while read -r pod json; do printf '%s %s ' "$pod" "$(kubectl -n ate-system get pod $pod -o jsonpath='{.spec.nodeName}')"
+$   printf '%s' "$json" | jq -c '{t: .time[11:23], kind: .["ate.snapshot.kind"], total: .["ate.actor.restore.duration.total"], oci_unpack: .["ate.actor.restore.duration.oci_unpack"]}'; done; }
+[exit=0  0.0s]
+$ # cho_ready <n>: chờ tối đa 3 phút tới khi pool có n Worker READY; cho_het_pod: chờ tới khi pool không còn pod Worker
+$ cho_ready() { local t=$(ms) i; for i in $(seq 1 90); do [ "$(kubectl -n kagent get workerpools.ate.dev kagent-default -o jsonpath='{.status.readyReplicas}')" = "$1" ] && break; sleep 2; done; echo "READY=$1 sau $(( ($(ms) - t) / 1000 )) s"; wp; }
+[exit=0  0.0s]
+$ cho_het_pod() { local t=$(ms) i; for i in $(seq 1 90); do [ -z "$(kubectl -n kagent get pods -l ate.dev/worker-pool=kagent-default -o name)" ] && break; sleep 2; done; echo "het pod Worker sau $(( ($(ms) - t) / 1000 )) s"; wp; }
+[exit=0  0.0s]
+
+########## [khoi 3, dong 73] A — Trạng thái runtime
+$ wp
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   1         1          1       gvisor-default   True       8h
+[exit=0  0.1s]
+$ kubectl get sandboxconfigs
+NAME             CLASS    DEFAULT   AGE
+gvisor-default   gvisor   v7        8h
+[exit=0  0.0s]
+$ sys GetSubstrateSummary '{"namespace":"kagent","atespace":"kagent"}' | jq '{workerPools: [.workerPools[].resource.value | {name: .metadata.name, workerImage: .spec.workerImage, readyReplicas: .status.readyReplicas}], actorCount, workerCount, actorStatusCounts}'
+{
+  "workerPools": [
+    {
+      "name": "kagent-default",
+      "workerImage": "ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.0",
+      "readyReplicas": 1
+    }
+  ],
+  "actorCount": null,
+  "workerCount": "1",
+  "actorStatusCounts": null
+}
+[exit=0  0.1s]
+$ sys ListSubstrateWorkers '{"namespace":"kagent"}' | jq -c '.workers[] | {workerPod, nodeName, state: .status.state, capacity: .status.capacity}'
+{"workerPod":"kagent-default-679c58c6cb-h64ss","nodeName":"talos-aoa-pf2","state":"WORKER_STATE_ACTIVE","capacity":{"cpuMillicores":"2950","memoryBytes":"2984382464","actors":1000}}
+[exit=0  0.0s]
+$ kubectl get nodes -o json | jq -c '.items[] | {node: .metadata.name, cpu: .status.allocatable.cpu, memory: .status.allocatable.memory}'
+{"node":"talos-6db-877","cpu":"2950m","memory":"2979972Ki"}
+{"node":"talos-aoa-pf2","cpu":"2950m","memory":"2979972Ki"}
+{"node":"talos-h2s-2pa","cpu":"1950m","memory":"1883340Ki"}
+[exit=0  0.1s]
+$ kubectl -n kagent get pods -l ate.dev/worker-pool=kagent-default -o json | jq -c '.items[] | {pod: .metadata.name, resources: .spec.containers[0].resources, grace: .spec.terminationGracePeriodSeconds}'
+{"pod":"kagent-default-679c58c6cb-h64ss","resources":{},"grace":3600}
+[exit=0  0.0s]
+$ kubectl get hpa -A
+No resources found
+[exit=0  0.0s]
+
+########## [khoi 4, dong 88] B — Actor và vị trí snapshot
+$ kubectl apply -f $M/01-agent.yaml
+agent.api.kagent.dev/lab35-agent created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab35-agent --timeout=300s
+agent.api.kagent.dev/lab35-agent condition met
+[exit=0  12.9s]
+$ S=$(moi lab35-agent); noi $S "Reply with just: OK 1"; echo "S=$S"
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 4h13m9.431274174s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.1-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:15189s]]
+Error: session task 01a22a90-011d-75f1-8263-dc60260735c0 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 4h12m8.7523032s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.1-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:15128s]]
+Error: session task 01a22a90-ee28-7f02-bc32-3621c4e374a9 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 4h11m8.082472313s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.1-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:15068s]]
+Error: session task 01a22a91-db34-76c0-a840-40325bf9de7a ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 4h10m7.495870426s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.1-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:15007s]]
+Error: session task 01a22a92-c83e-7df2-b2aa-9b2239fd7ac5 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+S=01a22a8f-ffab-7851-b5a5-803060222352
+[exit=0  242.7s]
+$ sleep 5; sys ListSubstrateActors '{"atespace":"kagent"}' | jq -c --arg n "session-$S" '.actors[] | select(.metadata.name == $n) | {name: .metadata.name, uid: .metadata.uid, state: .status.state, snapshotUri: .status.snapshots[-1].durableSnapshot.object.snapshotUri}'
+{"name":"session-01a22a8f-ffab-7851-b5a5-803060222352","uid":"a2c7ac9e-0328-497d-9f0a-c04027a42e16","state":"ACTOR_STATE_SUSPENDED","snapshotUri":"s3://ate-snapshots/kagent/atespaces/kagent/actors/a2c7ac9e-0328-497d-9f0a-c04027a42e16/snapshots/99f8236d-ca6b-471b-bf31-68bde671a934"}
+[exit=0  5.0s]
+$ kubectl -n kagent get harnesses.api.kagent.dev kagent-default -o jsonpath='{.spec.substrate.snapshotPolicy.location}{"\n"}'
+s3://ate-snapshots/kagent/
+[exit=0  0.1s]
+$ T=$(kubectl ate get actor-template --atespace kagent 2>/dev/null | awk '$2 ~ /^lab35-agent-/ {print $2; exit}'); echo "T=$T"
+T=lab35-agent-eda589b4ee8f
+[exit=0  0.1s]
+$ kubectl ate get actor-template "$T" --atespace kagent -o json 2>/dev/null | jq -c '[paths(scalars) as $p | ($p | map(tostring) | join(".")) as $k | select($k | test("cpu|memory|resources"; "i")) | {($k): getpath($p)}]'
+[{"resources.limits.cpuMillicores":"1000"},{"resources.limits.memoryBytes":"1073741824"}]
+[exit=0  0.1s]
+
+########## [khoi 5, dong 103] C — Hai Worker, rồi ép Actor sang node khác
+$ kubectl -n kagent scale workerpools.ate.dev kagent-default --replicas=2
+workerpool.ate.dev/kagent-default scaled
+[exit=0  0.1s]
+$ cho_ready 2
+READY=2 sau 2 s
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   2         2          2       gvisor-default   True       8h
+[exit=0  2.2s]
+$ sys ListSubstrateWorkers '{"namespace":"kagent"}' | jq -c '.workers[] | {workerPod, nodeName, state: .status.state}'
+{"workerPod":"kagent-default-679c58c6cb-h64ss","nodeName":"talos-aoa-pf2","state":"WORKER_STATE_ACTIVE"}
+{"workerPod":"kagent-default-679c58c6cb-zrjqw","nodeName":"talos-6db-877","state":"WORKER_STATE_ACTIVE"}
+[exit=0  0.0s]
+$ for i in $(seq 2 6); do noi $S "Reply with just: OK $i" >/dev/null; done
+[exit=0  792.5s]
+$ theo_worker $S
+pod/kagent-default-679c58c6cb-h64ss talos-aoa-pf2: 19
+pod/kagent-default-679c58c6cb-zrjqw talos-6db-877: 0
+[exit=0  0.3s]
+$ # Ép Actor sang node khác: cordon node đang giữ Session rồi xoá pod Worker ở đó (Session đang suspend nên không mất gì)
+$ CU=$(theo_worker $S | awk '$NF > 0 {print $1; exit}'); NODE=$(kubectl -n kagent get $CU -o jsonpath='{.spec.nodeName}'); echo "CU=$CU NODE=$NODE"
+CU=pod/kagent-default-679c58c6cb-h64ss NODE=talos-aoa-pf2
+[exit=0  0.3s]
+$ kubectl cordon $NODE; kubectl -n kagent delete $CU --wait=false
+node/talos-aoa-pf2 cordoned
+pod "kagent-default-679c58c6cb-h64ss" deleted from kagent namespace
+[exit=0  0.1s]
+$ noi $S "Reply with just: OK tren node khac"
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 3h55m45.812820462s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.1-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:14145s]]
+Error: session task 01a22a9f-edac-72cc-a5a8-04e76bfbc980 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 3h54m45.135392236s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.1-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:14085s]]
+Error: session task 01a22aa0-dad6-78d9-98e5-d1385c714179 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 3h53m44.528953755s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.1-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:14024s]]
+Error: session task 01a22aa1-c7ac-7587-b2ee-e14f6a4206c9 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 3h52m43.872146675s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.1-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:13963s]]
+Error: session task 01a22aa2-b46c-7bc9-b05e-9f53720d65c2 ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+[exit=0  242.8s]
+$ kubectl uncordon $NODE
+node/talos-aoa-pf2 uncordoned
+[exit=0  0.1s]
+$ theo_worker $S
+pod/kagent-default-679c58c6cb-5kn9w talos-6db-877: 3
+pod/kagent-default-679c58c6cb-zrjqw talos-6db-877: 1
+[exit=0  0.3s]
+$ restore $S
+atelet-wkpjh talos-aoa-pf2 {"t":"03:46:50.257","kind":"latest","total":0.17259144,"oci_unpack":0.000512525}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:47:50.942","kind":"local","total":0.194508252,"oci_unpack":0.000503936}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:48:51.623","kind":"local","total":0.159828729,"oci_unpack":0.00056362}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:49:52.303","kind":"local","total":0.18760843,"oci_unpack":0.000599996}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:51:00.482","kind":"local","total":0.195149762,"oci_unpack":0.000533479}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:52:01.104","kind":"local","total":0.172400304,"oci_unpack":0.000526467}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:53:01.975","kind":"local","total":0.15955424,"oci_unpack":0.000576552}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:54:02.617","kind":"local","total":0.157815603,"oci_unpack":0.000571265}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:55:03.285","kind":"local","total":0.177025572,"oci_unpack":0.000594445}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:56:03.980","kind":"local","total":0.181867836,"oci_unpack":0.000549042}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:56:05.502","kind":"local","total":0.175249197,"oci_unpack":0.000539913}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:57:06.162","kind":"local","total":0.164126183,"oci_unpack":0.000520597}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:58:06.821","kind":"local","total":0.161306062,"oci_unpack":0.000562608}
+atelet-wkpjh talos-aoa-pf2 {"t":"03:59:07.477","kind":"local","total":0.189431674,"oci_unpack":0.000698177}
+atelet-wkpjh talos-aoa-pf2 {"t":"04:00:08.101","kind":"local","total":0.189044719,"oci_unpack":0.000498009}
+atelet-wkpjh talos-aoa-pf2 {"t":"04:00:09.848","kind":"local","total":0.178503958,"oci_unpack":0.000534462}
+atelet-wkpjh talos-aoa-pf2 {"t":"04:01:11.066","kind":"local","total":0.197878281,"oci_unpack":0.000504898}
+atelet-wkpjh talos-aoa-pf2 {"t":"04:02:11.729","kind":"local","total":0.185282992,"oci_unpack":0.000505537}
+atelet-wkpjh talos-aoa-pf2 {"t":"04:03:12.357","kind":"local","total":0.155291328,"oci_unpack":0.00053472}
+atelet-plccg talos-6db-877 {"t":"04:04:13.851","kind":"latest","total":0.268444463,"oci_unpack":0.000756342}
+atelet-plccg talos-6db-877 {"t":"04:05:14.570","kind":"local","total":0.199892347,"oci_unpack":0.000536133}
+atelet-plccg talos-6db-877 {"t":"04:06:15.202","kind":"local","total":0.160508937,"oci_unpack":0.000540893}
+atelet-plccg talos-6db-877 {"t":"04:07:15.809","kind":"local","total":0.170296096,"oci_unpack":0.000551595}
+[exit=0  1.3s]
+
+########## [khoi 6, dong 128] D — Không còn Worker
+$ kubectl -n kagent scale workerpools.ate.dev kagent-default --replicas=0
+workerpool.ate.dev/kagent-default scaled
+[exit=0  0.1s]
+$ cho_het_pod
+het pod Worker sau 2 s
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   0         0                  gvisor-default   True       9h
+[exit=0  2.2s]
+$ t=$(ms); timeout 600 kagent agent invoke --session $S --task "Reply with just: OK khi khong co worker"; echo "ma thoat: $? sau $(( ($(ms) - t) / 1000 )) s"
+Error: invoke Session: input was not accepted; retry after the session becomes available
+ma thoat: 1 sau 60 s
+[exit=0  60.1s]
+$ kubectl -n kagent logs deploy/kagent-controller --since=5m | grep -i -E 'capacity|no_capacity|worker' | grep -v 'ListSubstrateWorkers' | wc -l
+0
+[exit=0  0.1s]
+$ kubectl -n kagent scale workerpools.ate.dev kagent-default --replicas=1
+workerpool.ate.dev/kagent-default scaled
+[exit=0  0.1s]
+$ cho_ready 1
+READY=1 sau 2 s
+NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED   AGE
+kagent-default   1         1          1       gvisor-default   True       9h
+[exit=0  2.2s]
+$ noi $S "Reply with just: OK sau khi co lai worker"
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 3h50m36.940088522s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.1-flash-lite] quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:500]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:13836s]]
+Error: session task 01a22aa4-a462-75f0-9333-1397a3a3f9cf ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+OK 6
+OK 6
+OK 6
+OK 6
+OK tren node khac
+OK tren node khac
+OK tren node khac
+OK tren node khac
+OK sau khi co lai worker
+OK sau khi co lai worker
+[exit=0  62.3s]
+$ restore $S | tail -1
+atelet-wkpjh talos-aoa-pf2 {"t":"04:10:23.441","kind":"local","total":0.161324174,"oci_unpack":0.000542397}
+[exit=0  1.4s]
+
+########## [khoi 7, dong 148] E — Sandbox class
+$ for n in 192.168.1.202 192.168.1.203; do printf '%s vmx/svm=' $n; talosctl -n $n read /proc/cpuinfo | grep -c -E '\b(vmx|svm)\b'; talosctl -n $n ls /dev/kvm | tail -1; done
+192.168.1.202 vmx/svm=6
+kvm
+192.168.1.203 vmx/svm=6
+kvm
+[exit=0  0.2s]
+$ kubectl get nodes -o json | jq -c '.items[] | {node: .metadata.name, kvm: .status.allocatable["ate.dev/kvm"]}'
+{"node":"talos-6db-877","kvm":"4096"}
+{"node":"talos-aoa-pf2","kvm":"4096"}
+{"node":"talos-h2s-2pa","kvm":null}
+[exit=0  0.1s]
+$ kubectl apply -f $M/02-workerpool-microvm.yaml
+workerpool.ate.dev/lab35-microvm created
+[exit=0  0.1s]
+$ sleep 10; kubectl -n kagent get workerpools.ate.dev lab35-microvm -o json | jq -c '.status.sandboxClasses[]?.conditions[]? | {type, status, reason, message}'
+{"type":"Resolved","status":"False","reason":"DefaultConfigNotFound","message":"no SandboxConfig of sandbox class \"microvm\" is annotated sandboxconfig.ate.dev/is-class-default=true"}
+[exit=0  10.1s]
+$ kubectl -n kagent patch workerpools.ate.dev lab35-microvm --type json -p '[{"op": "add", "path": "/spec/sandboxClasses/0/configRef", "value": {"name": "microvm"}}]'
+workerpool.ate.dev/lab35-microvm patched
+[exit=0  0.1s]
+$ sleep 10; kubectl -n kagent get workerpools.ate.dev lab35-microvm -o json | jq -c '.status.sandboxClasses[]?.conditions[]? | {type, status, reason, message}'
+{"type":"Resolved","status":"False","reason":"SandboxConfigNotFound","message":"SandboxConfig \"microvm\" not found"}
+[exit=0  10.1s]
+$ kubectl -n kagent get pods -l ate.dev/worker-pool=lab35-microvm --no-headers | wc -l
+No resources found in kagent namespace.
+0
+[exit=0  0.1s]
+
+########## [khoi 8, dong 241] Dọn dẹp
+$ kubectl -n kagent scale workerpools.ate.dev kagent-default --replicas=1      # nếu dừng giữa chừng
+workerpool.ate.dev/kagent-default scaled
+[exit=0  0.1s]
+$ [ -n "$NODE" ] && kubectl uncordon $NODE                                     # nếu dừng giữa bước C
+node/talos-aoa-pf2 already uncordoned
+[exit=0  0.0s]
+$ del $S
+[exit=0  0.2s]
+$ kubectl delete -f $M/02-workerpool-microvm.yaml -f $M/01-agent.yaml --ignore-not-found
+workerpool.ate.dev "lab35-microvm" deleted from kagent namespace
+agent.api.kagent.dev "lab35-agent" deleted from kagent namespace
+[exit=0  0.1s]
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-11-30 11:10:47

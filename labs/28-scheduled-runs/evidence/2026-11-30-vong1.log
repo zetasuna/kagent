@@ -1,0 +1,314 @@
+# Lab 28 — vong1 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 08:21:36 · labs/28-scheduled-runs/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 41] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 45] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ export PATH=$PWD/.runs/grpcurl:$PATH      # grpcurl tải ở lab 14 (vô hại nếu đã cài bằng dnf)
+[exit=0  0.0s]
+$ M=labs/28-scheduled-runs/manifests
+[exit=0  0.0s]
+$ mkdir -p .runs
+[exit=0  0.0s]
+$ AG='{"namespace":"kagent","name":"lab28-agent"}'
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ # sr <Method> '<json>' [user]: gọi ScheduledRunService với danh tính user (mặc định admin@kagent.dev)
+$ sr() { grpcurl -plaintext -H "x-user-id: ${3:-admin@kagent.dev}" -d "$2" localhost:8083 kagent.api.v1.ScheduledRunService/$1; }
+[exit=0  0.0s]
+$ # tao <request_id> <cron> <time_zone> <prompt> [timeout] [paused]: tạo schedule cho lab28-agent
+$ tao() { sr CreateScheduledRun "$(jq -nc --arg r "$1" --arg s "$2" --arg z "$3" --arg p "$4" --arg t "${5:-900s}" --argjson pa "${6:-false}" --argjson ag "$AG" \
+$   '{agent: $ag, request_id: $r, config: {name: ("lab28 " + $r), schedule: $s, time_zone: $z, prompt: $p, execution_timeout: $t, paused: $pa}}')"; }
+[exit=0  0.0s]
+$ info() { sr GetScheduledRun '{"scheduled_run_id":"'"$1"'"}' | jq -c '.scheduledRun | {schedule: .config.schedule, tz: .config.timeZone, paused: .config.paused, next: .nextExecutionTime, deleted: .deletedAt, etag}'; }
+[exit=0  0.0s]
+$ etag() { sr GetScheduledRun '{"scheduled_run_id":"'"$1"'"}' | jq -r '.scheduledRun.etag'; }
+[exit=0  0.0s]
+$ # ex <id>: lịch sử execution — mốc giờ (hoặc manual:<request_id>), trạng thái, lý do lỗi, Session
+$ ex() { sr ListScheduledRunExecutions '{"scheduled_run_id":"'"$1"'"}' | jq -r '.executions[]? | [(.scheduledTime // ("manual:" + .manualRequestId)), .state, (.failureReason // "-"), (.sessionId // "-")] | @tsv' | sort; }
+[exit=0  0.0s]
+$ chay() { sr TriggerScheduledRun '{"scheduled_run_id":"'"$1"'","request_id":"'"$2"'"}' | jq -c '.execution | {id, state}'; }
+[exit=0  0.0s]
+$ phien() { kagent agent session list -o json | jq -r '.sessions[]? | select(.agent.name == "lab28-agent") | .id'; }
+[exit=0  0.0s]
+
+########## [khoi 3, dong 69] A — Schedule mỗi phút
+$ kubectl apply -f $M/01-agent.yaml
+agent.api.kagent.dev/lab28-agent created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab28-agent --timeout=300s
+agent.api.kagent.dev/lab28-agent condition met
+[exit=0  8.7s]
+$ tao moi-phut '* * * * *' Asia/Ho_Chi_Minh 'Say exactly: scheduled ping' | tee .runs/lab28-a.json | jq -c '.scheduledRun | {id, creator, next: .nextExecutionTime}'
+{"id":"9b4b8439-6764-41d1-a852-991520913e7d","creator":"admin@kagent.dev","next":"2026-11-30T01:22:00Z"}
+[exit=0  0.0s]
+$ ID=$(jq -r '.scheduledRun.id' .runs/lab28-a.json); echo "ID=$ID"
+ID=9b4b8439-6764-41d1-a852-991520913e7d
+[exit=0  0.0s]
+$ kubectl api-resources | grep -i schedul || echo "khong co CRD schedule"
+priorityclasses                     pc                scheduling.k8s.io/v1              false        PriorityClass
+[exit=0  0.1s]
+$ sleep 150; ex $ID
+2026-11-30T01:22:00Z	SCHEDULED_RUN_EXECUTION_STATE_SUCCEEDED	-	01a22a0b-6a95-7669-8c17-03436cf29b6e
+2026-11-30T01:23:00Z	SCHEDULED_RUN_EXECUTION_STATE_SUCCEEDED	-	01a22a0c-54f5-7e67-87fd-1913bb298466
+2026-11-30T01:24:00Z	SCHEDULED_RUN_EXECUTION_STATE_SUCCEEDED	-	01a22a0d-3f56-7867-948f-4a21aefe78d9
+[exit=0  150.0s]
+$ phien
+[exit=0  0.1s]
+
+########## [khoi 4, dong 82] B — Trigger thủ công, idempotent
+$ chay $ID tay-1; chay $ID tay-1
+{"id":"01a22a0d-84da-72c6-bda0-1bc86d1463df","state":"SCHEDULED_RUN_EXECUTION_STATE_PENDING"}
+{"id":"01a22a0d-84da-72c6-bda0-1bc86d1463df","state":"SCHEDULED_RUN_EXECUTION_STATE_PENDING"}
+[exit=0  0.1s]
+$ sleep 20; ex $ID | grep manual
+manual:tay-1	SCHEDULED_RUN_EXECUTION_STATE_SUCCEEDED	-	01a22a0d-85a5-717c-b2bc-8b8ab92b8388
+[exit=0  20.0s]
+
+########## [khoi 5, dong 89] C — Cấu hình bị từ chối
+$ tao sai-macro '@daily' UTC 'x'
+ERROR:
+  Code: InvalidArgument
+  Message: Invalid schedule
+[exit=67  0.0s]
+$ tao sai-tz '0 9 * * *' Local 'x'
+ERROR:
+  Code: InvalidArgument
+  Message: Invalid schedule
+[exit=67  0.0s]
+$ tao sai-prompt '0 9 * * *' UTC '   '
+ERROR:
+  Code: InvalidArgument
+  Message: validation error: config.prompt: does not match regex pattern `\S`
+  Details:
+  1)	{
+    	  "@type": "type.googleapis.com/buf.validate.Violations",
+    	  "violations": [
+    	    {
+    	      "ruleId": "string.pattern",
+    	      "message": "does not match regex pattern `\\S`",
+    	      "field": {
+    	        "elements": [
+    	          {
+    	            "fieldNumber": 4,
+    	            "fieldName": "config",
+    	            "fieldType": "TYPE_MESSAGE"
+    	          },
+    	          {
+    	            "fieldNumber": 4,
+    	            "fieldName": "prompt",
+    	            "fieldType": "TYPE_STRING"
+    	          }
+    	        ]
+    	      },
+    	      "rule": {
+    	        "elements": [
+    	          {
+    	            "fieldNumber": 14,
+    	            "fieldName": "string",
+    	            "fieldType": "TYPE_MESSAGE"
+    	          },
+    	          {
+    	            "fieldNumber": 6,
+    	            "fieldName": "pattern",
+    	            "fieldType": "TYPE_STRING"
+    	          }
+    	        ]
+    	      }
+    	    }
+    	  ]
+    	}
+[exit=67  0.0s]
+$ sr CreateScheduledRun '{"agent":{"namespace":"kagent","name":"khong-co"},"request_id":"sai-agent","config":{"schedule":"0 9 * * *","prompt":"x"}}'
+ERROR:
+  Code: FailedPrecondition
+  Message: Agent does not exist
+[exit=73  0.0s]
+
+########## [khoi 6, dong 98] D — Update thay toàn bộ config, etag, pause
+$ E1=$(etag $ID)
+[exit=0  0.0s]
+$ sr UpdateScheduledRun '{"scheduled_run_id":"'"$ID"'","etag":"'"$E1"'","config":{"name":"lab28 moi-phut","schedule":"* * * * *","prompt":"Say exactly: scheduled ping"}}' | jq -c '.scheduledRun.config'
+{"name":"lab28 moi-phut","schedule":"* * * * *","timeZone":"UTC","prompt":"Say exactly: scheduled ping","executionTimeout":"900s"}
+[exit=0  0.0s]
+$ sr UpdateScheduledRun '{"scheduled_run_id":"'"$ID"'","etag":"'"$E1"'","config":{"schedule":"* * * * *","prompt":"x"}}'
+ERROR:
+  Code: Aborted
+  Message: failed to update schedule: ScheduledRun 9b4b8439-6764-41d1-a852-991520913e7d changed; reload before updating: resource conflict
+[exit=74  0.0s]
+$ sr UpdateScheduledRun '{"scheduled_run_id":"'"$ID"'","etag":"'"$(etag $ID)"'","config":{"name":"lab28 moi-phut","schedule":"* * * * *","prompt":"Say exactly: scheduled ping","paused":true}}' >/dev/null
+[exit=0  0.1s]
+$ info $ID
+{"schedule":"* * * * *","tz":"UTC","paused":true,"next":null,"deleted":null,"etag":"9d762c88-912e-4415-8bf9-287c1bc69f6e"}
+[exit=0  0.0s]
+$ chay $ID tay-khi-pause; sleep 20; ex $ID | grep tay-khi-pause
+{"id":"01a22a0d-d469-7bb5-bc39-aff7d0f8ac8b","state":"SCHEDULED_RUN_EXECUTION_STATE_PENDING"}
+manual:tay-khi-pause	SCHEDULED_RUN_EXECUTION_STATE_SUCCEEDED	-	01a22a0d-d7ae-72dd-bb77-f59e83772de1
+[exit=0  20.1s]
+
+########## [khoi 7, dong 110] E — Ownership với auth `insecure`
+$ sr GetScheduledRun '{"scheduled_run_id":"'"$ID"'"}' khach@example.com
+ERROR:
+  Code: NotFound
+  Message: Scheduled run not found
+[exit=69  0.0s]
+$ sr ListScheduledRuns '{}' khach@example.com
+{
+  "page": {}
+}
+[exit=0  0.0s]
+$ sr GetScheduledRun '{"scheduled_run_id":"'"$ID"'"}' admin@kagent.dev | jq -c '.scheduledRun | {id, creator}'
+{"id":"9b4b8439-6764-41d1-a852-991520913e7d","creator":"admin@kagent.dev"}
+[exit=0  0.0s]
+
+########## [khoi 8, dong 119] F — Controller tắt qua các mốc giờ
+$ sr UpdateScheduledRun '{"scheduled_run_id":"'"$ID"'","etag":"'"$(etag $ID)"'","config":{"name":"lab28 moi-phut","schedule":"* * * * *","prompt":"Say exactly: scheduled ping","paused":false}}' | jq -c '.scheduledRun.nextExecutionTime'
+"2026-11-30T01:25:00Z"
+[exit=0  0.1s]
+$ date -u +%H:%M:%S; kubectl -n kagent scale deploy/kagent-controller --replicas=0
+01:24:59
+deployment.apps/kagent-controller scaled
+[exit=0  0.1s]
+$ sleep 180
+[exit=0  180.0s]
+$ date -u +%H:%M:%S; kubectl -n kagent scale deploy/kagent-controller --replicas=1
+01:27:59
+deployment.apps/kagent-controller scaled
+[exit=0  0.1s]
+$ kubectl -n kagent rollout status deploy/kagent-controller --timeout=300s
+Waiting for deployment "kagent-controller" rollout to finish: 0 of 1 updated replicas are available...
+deployment "kagent-controller" successfully rolled out
+[exit=0  31.0s]
+(theo README: chay lai port-forward o Terminal 1)
+
+########## [khoi 9, dong 127] F — Controller tắt qua các mốc giờ
+$ sleep 90; ex $ID | tail -8
+2026-11-30T01:22:00Z	SCHEDULED_RUN_EXECUTION_STATE_SUCCEEDED	-	01a22a0b-6a95-7669-8c17-03436cf29b6e
+2026-11-30T01:23:00Z	SCHEDULED_RUN_EXECUTION_STATE_SUCCEEDED	-	01a22a0c-54f5-7e67-87fd-1913bb298466
+2026-11-30T01:24:00Z	SCHEDULED_RUN_EXECUTION_STATE_SUCCEEDED	-	01a22a0d-3f56-7867-948f-4a21aefe78d9
+2026-11-30T01:29:00Z	SCHEDULED_RUN_EXECUTION_STATE_SUCCEEDED	-	01a22a11-d4f5-7cfa-904e-03fef0c8d8ee
+2026-11-30T01:30:00Z	SCHEDULED_RUN_EXECUTION_STATE_RUNNING	-	01a22a12-bf53-78d7-b3e4-427403539bae
+manual:tay-1	SCHEDULED_RUN_EXECUTION_STATE_SUCCEEDED	-	01a22a0d-85a5-717c-b2bc-8b8ab92b8388
+manual:tay-khi-pause	SCHEDULED_RUN_EXECUTION_STATE_SUCCEEDED	-	01a22a0d-d7ae-72dd-bb77-f59e83772de1
+[exit=0  90.0s]
+
+########## [khoi 10, dong 132] F — Controller tắt qua các mốc giờ
+$ sr UpdateScheduledRun '{"scheduled_run_id":"'"$ID"'","etag":"'"$(etag $ID)"'","config":{"name":"lab28 moi-phut","schedule":"* * * * *","prompt":"Say exactly: scheduled ping","paused":true}}' >/dev/null
+[exit=0  0.1s]
+
+########## [khoi 11, dong 137] G — Quá hạn execution
+$ tao qua-han '0 0 1 1 *' UTC 'Run with bash: sleep 60; echo done' 20s true | tee .runs/lab28-g.json >/dev/null
+[exit=0  0.1s]
+$ G=$(jq -r '.scheduledRun.id' .runs/lab28-g.json); chay $G lan-1
+{"id":"01a22a12-cce9-78a0-83b8-ba7f369c5f5d","state":"SCHEDULED_RUN_EXECUTION_STATE_PENDING"}
+[exit=0  0.0s]
+$ sleep 45; ex $G
+manual:lan-1	SCHEDULED_RUN_EXECUTION_STATE_TIMED_OUT	Execution deadline elapsed	01a22a12-cef6-74cf-a2e1-6595ec043799
+[exit=0  45.0s]
+
+########## [khoi 12, dong 145] H — Kill Actor giữa execution
+$ tao kill-actor '0 0 1 1 *' UTC 'Run with bash: sleep 40; echo done' 60s true | tee .runs/lab28-h.json >/dev/null
+[exit=0  0.0s]
+$ H=$(jq -r '.scheduledRun.id' .runs/lab28-h.json); chay $H lan-1
+{"id":"01a22a13-7d16-7d25-9ea4-5fbcf2d6ccc0","state":"SCHEDULED_RUN_EXECUTION_STATE_PENDING"}
+[exit=0  0.0s]
+$ sleep 10; kubectl ate get actor --atespace kagent 2>/dev/null | grep RUNNING
+kagent     session-01a22a13-7ebc-7c57-bdc4-64eb645a9085   kagent/lab28-agent-215755f113eb   ACTOR_STATE_RUNNING     kagent/kagent-default-679c58c6cb-l8gvg   10.244.2.221   3         9s
+[exit=0  10.1s]
+$ kubectl -n kagent delete pod -l ate.dev/worker-pool=kagent-default --grace-period=0 --force
+Warning: Immediate deletion does not wait for confirmation that the running resource has been terminated. The resource may continue to run on the cluster indefinitely.
+pod "kagent-default-679c58c6cb-l8gvg" force deleted from kagent namespace
+[exit=0  0.1s]
+$ sleep 90; ex $H
+manual:lan-1	SCHEDULED_RUN_EXECUTION_STATE_RUNNING	-	01a22a13-7ebc-7c57-bdc4-64eb645a9085
+[exit=0  90.0s]
+$ kubectl ate get actor --atespace kagent 2>/dev/null | grep -E 'CRASHED|RUNNING' || echo "khong co Actor CRASHED/RUNNING"
+kagent     session-01a22a13-7ebc-7c57-bdc4-64eb645a9085   kagent/lab28-agent-215755f113eb   ACTOR_STATE_CRASHED     <none>                    4         99s
+[exit=0  0.1s]
+
+########## [khoi 13, dong 158] H — Kill Actor giữa execution
+$ SH=$(ex $H | awk -F'\t' '$4 != "-" {print $4}' | tail -1); echo "SH=$SH"
+SH=01a22a13-7ebc-7c57-bdc4-64eb645a9085
+[exit=0  0.0s]
+$ grpcurl -plaintext -d '{"sessionId":"'"$SH"'"}' localhost:8083 kagent.api.v1.SessionService/RevertSession
+{
+  "session": {
+    "id": "01a22a13-7ebc-7c57-bdc4-64eb645a9085",
+    "creator": "admin@kagent.dev",
+    "preparedRevision": "215755f113eb7e7748e1ba23547a3279345bbd4b1aeb17fe0c45570550752ea1",
+    "a2aAuthority": "session-01a22a13-7ebc-7c57-bdc4-64eb645a9085.kagent.actors.resources.substrate.ate.dev",
+    "state": "RUNTIME_STATE_READY",
+    "operation": "RUNTIME_OPERATION_NONE",
+    "createdAt": "2026-11-30T01:30:50.429889Z",
+    "updatedAt": "2026-11-30T01:32:30.416633186Z",
+    "contextId": "01a22a13-7ebc-7c57-bdc4-64eb645a9085",
+    "agent": {
+      "ref": {
+        "namespace": "kagent",
+        "name": "lab28-agent"
+      },
+      "uid": "934ebf0d-170f-417a-af9e-e1f2adf79c88"
+    }
+  }
+}
+[exit=0  0.1s]
+$ sleep 10; kubectl ate get actor --atespace kagent 2>/dev/null | grep "$SH"
+kagent     session-01a22a13-7ebc-7c57-bdc4-64eb645a9085   kagent/lab28-agent-215755f113eb   ACTOR_STATE_RUNNING     kagent/kagent-default-679c58c6cb-xmr5j   10.244.2.242   8         110s
+[exit=0  10.1s]
+
+########## [khoi 14, dong 167] I — Agent bị xoá
+$ tao mat-agent '0 0 1 1 *' UTC 'Say hi' 30s true | tee .runs/lab28-i.json >/dev/null
+[exit=0  0.0s]
+$ I=$(jq -r '.scheduledRun.id' .runs/lab28-i.json)
+[exit=0  0.0s]
+$ kubectl delete -f $M/01-agent.yaml
+agent.api.kagent.dev "lab28-agent" deleted from kagent namespace
+[exit=0  0.0s]
+$ chay $I lan-1; sleep 10; ex $I
+{"id":"01a22a15-2d48-76b7-b2ce-e85da3f1993d","state":"SCHEDULED_RUN_EXECUTION_STATE_PENDING"}
+manual:lan-1	SCHEDULED_RUN_EXECUTION_STATE_PENDING	-	-
+[exit=0  10.1s]
+$ sleep 35; ex $I
+manual:lan-1	SCHEDULED_RUN_EXECUTION_STATE_TIMED_OUT	Execution deadline elapsed	-
+[exit=0  35.0s]
+$ kubectl apply -f $M/01-agent.yaml
+agent.api.kagent.dev/lab28-agent created
+[exit=0  0.1s]
+
+########## [khoi 15, dong 178] J — Xoá schedule
+$ sr DeleteScheduledRun '{"scheduled_run_id":"'"$ID"'"}' | jq -c '.scheduledRun.deletedAt // .'
+"2026-11-30T01:33:25.811521Z"
+[exit=0  0.0s]
+$ sr ListScheduledRuns '{}' | jq -r '.scheduledRuns[]?.id' | grep -c "$ID"
+0
+[exit=1  0.0s]
+$ info $ID
+{"schedule":"* * * * *","tz":"UTC","paused":true,"next":null,"deleted":"2026-11-30T01:33:25.811521Z","etag":"e91ef2c2-7ffd-4f51-a9bf-68a02c773028"}
+[exit=0  0.0s]
+$ chay $ID sau-khi-xoa
+ERROR:
+  Code: FailedPrecondition
+  Message: failed to trigger schedule: ScheduledRun 9b4b8439-6764-41d1-a852-991520913e7d was deleted: precondition failed
+[exit=0  0.0s]
+$ ex $ID | wc -l
+7
+[exit=0  0.0s]
+
+########## [khoi 16, dong 239] Dọn dẹp
+$ for s in $(sr ListScheduledRuns '{}' | jq -r '.scheduledRuns[]? | select(.agent.name == "lab28-agent") | .id'); do sr DeleteScheduledRun '{"scheduled_run_id":"'"$s"'"}' >/dev/null; done
+[exit=0  0.1s]
+$ for s in $(phien); do del $s; done
+[exit=0  0.1s]
+$ kubectl delete -f $M/01-agent.yaml --ignore-not-found
+agent.api.kagent.dev "lab28-agent" deleted from kagent namespace
+[exit=0  0.1s]
+$ rm -f .runs/lab28-*.json
+[exit=0  0.0s]
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-11-30 08:33:26

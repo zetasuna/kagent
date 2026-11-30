@@ -1,0 +1,297 @@
+# Lab 23 — vong1 (2026-11-30), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-11-30 03:03:16 · labs/23-skills-plugins/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 45] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 49] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ M=labs/23-skills-plugins/manifests
+[exit=0  0.0s]
+$ S=labs/23-skills-plugins/src
+[exit=0  0.0s]
+$ B=.runs/lab23                                              # thư mục build, đã nằm trong .gitignore
+[exit=0  0.0s]
+$ ms() { date +%s%3N; }
+[exit=0  0.0s]
+$ cond() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='{range .status.conditions[*]}{.type}={.status} [{.reason}] {.message}{"\n"}{end}'; }
+[exit=0  0.0s]
+$ rev() { kubectl -n kagent get agents.api.kagent.dev "$1" -o jsonpath='desired={.status.desiredRevision} latest={.status.latestSuccessfulRevision}{"\n"}'; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+$ # Hỏi agent trong Session mới rồi xoá Session. Gặp 429 (key free tier: 15 request/phút, agent dùng tool gọi model nhiều lần
+$ # mỗi lượt) hoặc 503 (Google quá tải) thì chờ 60 s (hết một cửa sổ quota) rồi hỏi lại, tối đa 4 lần
+$ ask() { local sid out i; for i in 1 2 3 4; do sid=$(kagent agent session create --agent "$1" -o json | jq -r '.session.id'); out=$(kagent agent invoke --session "$sid" --task "$2" 2>&1); del "$sid"; printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ moi() { kagent agent session create --agent "$1" -o json | jq -r '.session.id'; }
+[exit=0  0.0s]
+$ # noi $S "cau hoi": hỏi tiếp trong Session có sẵn; gặp 429/503 thì chờ 60 s rồi hỏi lại (tối đa 4 lần)
+$ noi() { local out i; for i in 1 2 3 4; do out=$(kagent agent invoke --session "$1" --task "$2" 2>&1); printf '%s\n' "$out"; printf '%s' "$out" | grep -q -E 'Error (429|503)' || return 0; echo "(Gemini 429/503 - cho 60 s roi hoi lai)"; sleep 60; done; }
+[exit=0  0.0s]
+$ # Build thư mục $B/<ten> thành image, đẩy lên ttl.sh, in tham chiếu đã pin digest
+$ day() { podman build -q --platform linux/amd64 -f $S/Containerfile -t "$REPO-$1:24h" "$B/$1" >/dev/null && podman push -q --digestfile "$B/$1.digest" "$REPO-$1:24h" && echo "$REPO-$1@$(cat "$B/$1.digest")"; }
+[exit=0  0.0s]
+$ # Log worker liên quan tới việc tải skill/plugin của một agent
+$ log_skill() { kubectl -n kagent logs -l ate.dev/worker-pool=kagent-default --all-containers --tail=2000 2>/dev/null | grep -i -E 'materializ|plugin|skill' | grep -- "$1" | tail -3 | cut -c1-400; }
+[exit=0  0.0s]
+$ CAU="Turn these commit subjects into release notes. feat: add checkpoint API. fix: correct revision digest. docs: update install guide."
+[exit=0  0.0s]
+
+########## [khoi 3, dong 75] A — Build và đẩy 5 image
+$ rm -rf $B && mkdir -p $B
+[exit=0  0.0s]
+$ cp -r $S/release-notes $B/skill
+[exit=0  0.0s]
+$ cp -r $S/release-notes $B/skill-v2 && sed -i 's/### %s/### %s (v2)/' $B/skill-v2/scripts/group.sh
+[exit=0  0.0s]
+$ mkdir -p $B/plugin/skills && cp $S/plugin-release-tools/plugin.json $B/plugin/ && cp -r $S/release-notes $B/plugin/skills/
+[exit=0  0.0s]
+$ mkdir -p $B/claude/skills && cp -r $S/plugin-claude/.claude-plugin $B/claude/ && cp -r $S/release-notes $B/claude/skills/
+[exit=0  0.0s]
+$ mkdir -p $B/lon/skills/rac && cp $S/plugin-release-tools/plugin.json $B/lon/ && cp -r $S/release-notes $B/lon/skills/ && (cd $B/lon/skills/rac && seq -f 'f%05g' 1 10001 | xargs touch)
+[exit=0  0.3s]
+$ find $B/lon -mindepth 1 | wc -l
+10008
+[exit=0  0.0s]
+$ export REPO=ttl.sh/kagent-lab23-$(uuidgen | cut -c1-8)
+[exit=0  0.0s]
+$ export SKILL_OCI=$(day skill) SKILL_V2_OCI=$(day skill-v2) PLUGIN_OCI=$(day plugin) CLAUDE_OCI=$(day claude) LON_OCI=$(day lon)
+[exit=0  41.1s]
+$ printf 'export REPO=%s SKILL_OCI=%s SKILL_V2_OCI=%s PLUGIN_OCI=%s CLAUDE_OCI=%s LON_OCI=%s\n' "$REPO" "$SKILL_OCI" "$SKILL_V2_OCI" "$PLUGIN_OCI" "$CLAUDE_OCI" "$LON_OCI" >| $B/env
+[exit=0  0.0s]
+$ cat $B/env | tr ' ' '\n'
+export
+REPO=ttl.sh/kagent-lab23-6495dac9
+SKILL_OCI=ttl.sh/kagent-lab23-6495dac9-skill@sha256:95a60c51e0c015869e0707a7e9f5f230fed9c4dfb5954a46948ed450ee68e011
+SKILL_V2_OCI=ttl.sh/kagent-lab23-6495dac9-skill-v2@sha256:2ed6aa7bc81f7cf3f624529bb6a21b5c3c78c6128fd140a034be1549135bcf08
+PLUGIN_OCI=ttl.sh/kagent-lab23-6495dac9-plugin@sha256:87c2b572df68bad54bbde5c4999a86a4d3b76d808ce58829d2b264ad0a70fdbd
+CLAUDE_OCI=ttl.sh/kagent-lab23-6495dac9-claude@sha256:22d3aea48e27a03052fce5574cabf15a513a1f5cb40f436b3406519de7d01898
+LON_OCI=ttl.sh/kagent-lab23-6495dac9-lon@sha256:f4748f5d35e805ad2e52067e0de7d136af11b7ec70dffe31622e230848f68463
+[exit=0  0.0s]
+
+########## [khoi 4, dong 92] B — API chặn nguồn sai
+$ kubectl apply --dry-run=server -f $M/04-api-tu-choi.yaml
+Error from server (Invalid): error when creating "labs/23-skills-plugins/manifests/04-api-tu-choi.yaml": AgentTemplate.api.kagent.dev "lab23-tag" is invalid: spec.skills[0].source.oci: Invalid value: "ttl.sh/kagent-lab23-vi-du/skill:24h": spec.skills[0].source.oci in body should match '^[^[:space:]@]+@sha256:[0-9a-f]{64}$'
+Error from server (Invalid): error when creating "labs/23-skills-plugins/manifests/04-api-tu-choi.yaml": AgentTemplate.api.kagent.dev "lab23-commit-ngan" is invalid: spec.skills[0].source.git.commit: Invalid value: "e4bb5d9": spec.skills[0].source.git.commit in body should match '^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$'
+Error from server (Invalid): error when creating "labs/23-skills-plugins/manifests/04-api-tu-choi.yaml": AgentTemplate.api.kagent.dev "lab23-hai-nguon" is invalid: spec.skills[0].source: Invalid value: exactly one of the fields in [oci git bucket] must be set
+Error from server (Invalid): error when creating "labs/23-skills-plugins/manifests/04-api-tu-choi.yaml": AgentTemplate.api.kagent.dev "lab23-trung-ten" is invalid: spec.skills[1]: Duplicate value: {"name":"release-notes"}
+[exit=1  0.1s]
+
+########## [khoi 5, dong 101] C — Skill OCI
+$ envsubst '$SKILL_OCI' < $M/01-skill.yaml | kubectl apply -f -
+agenttemplate.api.kagent.dev/lab23-writer created
+agent.api.kagent.dev/lab23-writer created
+[exit=0  0.1s]
+$ t=$(ms); kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab23-writer --timeout=300s; echo "Ready sau $(( $(ms) - t )) ms"
+agent.api.kagent.dev/lab23-writer condition met
+Ready sau 12393 ms
+[exit=0  12.4s]
+$ rev lab23-writer
+desired=475af4c662a15514989f4a7a7d5b80b5478a887b43d0e41705e6d27d4cc1f431 latest=475af4c662a15514989f4a7a7d5b80b5478a887b43d0e41705e6d27d4cc1f431
+[exit=0  0.1s]
+$ S1=$(moi lab23-writer); echo "S1=$S1"
+S1=01a228e8-772f-7aa3-a2b4-4b55caa4a0ce
+[exit=0  0.1s]
+$ noi $S1 "$CAU"
+### Added
+- add checkpoint API
+
+### Fixed
+- correct revision digest
+
+### Changed
+- update install guide
+[exit=0  4.2s]
+$ noi $S1 "What skills do you have? Then list the exact names of every tool you can call, one per line."
+I have the **release-notes** skill available.
+
+Here are the exact names of every tool I can call, one per line:
+default_api:bash
+default_api:edit_file
+default_api:grep_file
+default_api:list_files
+default_api:read_file
+default_api:write_file
+default_api:ask_user
+default_api:load_skill
+default_api:load_skill_resource
+default_api:list_skills
+[exit=0  2.3s]
+$ noi $S1 "Use your bash tool to run exactly: ls -la /skills/release-notes; touch /skills/release-notes/thu 2>&1 && echo GHI-DUOC || echo CHI-DOC . Return the raw output."
+total 1
+drwxr-xr-x    1 kagent   kagent          80 Nov 29 20:04 .
+drwxr-xr-x    1 kagent   kagent          60 Nov 29 20:04 ..
+-rw-r--r--    1 kagent   kagent         890 Nov 29 20:04 SKILL.md
+drwxr-xr-x    1 kagent   kagent          60 Nov 29 20:04 scripts
+GHI-DUOC
+[exit=0  2.3s]
+
+########## [khoi 6, dong 119] D — Phiên bản mới của skill
+$ R1=$(kubectl -n kagent get agents.api.kagent.dev lab23-writer -o jsonpath='{.status.latestSuccessfulRevision}')
+[exit=0  0.1s]
+$ envsubst '$SKILL_OCI' < $M/01-skill.yaml | sed "s|$SKILL_OCI|$SKILL_V2_OCI|" | kubectl apply -f -
+agenttemplate.api.kagent.dev/lab23-writer configured
+agent.api.kagent.dev/lab23-writer unchanged
+[exit=0  0.2s]
+$ t=$(ms); sleep 2; until [ "$(rev lab23-writer | awk '{print $1}' | cut -d= -f2)" = "$(rev lab23-writer | awk '{print $2}' | cut -d= -f2)" ]; do sleep 2; done; echo "revision moi san sang sau $(( $(ms) - t )) ms"
+revision moi san sang sau 8482 ms
+[exit=0  8.5s]
+$ rev lab23-writer; echo "cu: $R1"
+desired=bf7e25003cceb347a82874f28c696b290386501a6537c6e4d420133655f935a6 latest=bf7e25003cceb347a82874f28c696b290386501a6537c6e4d420133655f935a6
+cu: 475af4c662a15514989f4a7a7d5b80b5478a887b43d0e41705e6d27d4cc1f431
+[exit=0  0.1s]
+$ noi $S1 "$CAU"
+### Added
+- add checkpoint API
+
+### Fixed
+- correct revision digest
+
+### Changed
+- update install guide
+[exit=0  4.1s]
+$ S2=$(moi lab23-writer); noi $S2 "$CAU"
+### Added (v2)
+- add checkpoint API
+
+### Fixed (v2)
+- correct revision digest
+
+### Changed (v2)
+- update install guide
+[exit=0  3.6s]
+$ del $S1; del $S2
+[exit=0  0.3s]
+
+########## [khoi 7, dong 132] E — Plugin và allowlist
+$ envsubst '$PLUGIN_OCI' < $M/02-plugin.yaml | kubectl apply -f -
+agent.api.kagent.dev/lab23-plugin created
+agent.api.kagent.dev/lab23-plugin-rong created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab23-plugin agents.api.kagent.dev/lab23-plugin-rong --timeout=300s
+agent.api.kagent.dev/lab23-plugin condition met
+agent.api.kagent.dev/lab23-plugin-rong condition met
+[exit=0  10.3s]
+$ ask lab23-plugin "$CAU"
+agent run failed: Error 429, Message: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.
+Please retry in 10.258794148s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.Help links:[map[description:Learn more about Gemini API quotas url:https://aistudio.google.com/docs/rate-limits]]] map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[description:Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits. quotaDimensions:map[location:global model:gemini-3.5-flash-lite] quotaId:GenerateRequestsPerMinutePerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests quotaValue:15]]] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:10s]]
+Error: session task 01a228e9-0541-7c88-b46b-6abc19dfa70d ended in TASK_STATE_FAILED
+(Gemini 429/503 - cho 60 s roi hoi lai)
+### Added
+- add checkpoint API.
+
+### Fixed
+- correct revision digest.
+
+### Changed
+- update install guide.
+[exit=0  67.1s]
+$ ask lab23-plugin-rong "What skills do you have? Answer with skill names only, or NONE."
+NONE
+[exit=0  3.4s]
+$ cond lab23-plugin-rong
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=True [Ready] ActorTemplate golden snapshot is ready
+[exit=0  0.1s]
+
+########## [khoi 8, dong 143] F — Lỗi chỉ lộ ra khi agent khởi động
+$ envsubst '$CLAUDE_OCI $LON_OCI $REPO' < $M/03-loi-luc-chay.yaml | kubectl apply -f -
+agent.api.kagent.dev/lab23-claude-format created
+agent.api.kagent.dev/lab23-qua-lon created
+agent.api.kagent.dev/lab23-sai-digest created
+agent.api.kagent.dev/lab23-git created
+[exit=0  0.1s]
+$ sleep 90
+[exit=0  90.0s]
+$ for a in lab23-claude-format lab23-qua-lon lab23-sai-digest lab23-git; do echo "== $a"; rev $a; cond $a | grep -E '^(Ready|Compatible)='; log_skill $a; done
+== lab23-claude-format
+desired=da6a39232baea957f8731021aaa81a08ac480fb2498d35465f1a8f5355ee845a latest=
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=False [ActorTemplatePending] rebuilding after golden failure, retry 1; waiting for the ActorTemplate golden snapshot
+{"time":"2026-11-29T20:06:39.548128039Z","level":"INFO","msg":"Handle RPC","method":"/ateworker.Worker/RunWorkload","req":{"atespace":"kagent","actor_name":"b069460c-71a3-4e32-8eba-5ab13c4db6e9","actor_uid":"3e4a5faa-6ed5-4b05-9693-1bc11c664b2e","actor_template_atespace":"kagent","actor_template_name":"lab23-claude-format-da6a39232bae","runsc_path":"/var/lib/ate/actors/3e4a5faa-6ed5-4b05-9693-1bc1
+== lab23-qua-lon
+desired=6be2260af60f2bd6b6e487bc6e9abe0d0058af36d671a9e1f91a08bfc35e04c5 latest=
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=False [ActorTemplateRetrying] golden build failed (GoldenActorCrashed), retry 1 at 2026-11-29T20:07:35Z
+{"labels":{"ate.actor.container.name":"kagent","ate.actor.name":"d555f9c9-8f9f-4f70-9fd1-a342f4a07cd2","ate.actor.uid":"e66a2d9f-ee76-4c1c-8b36-630fb9311833","ate.atespace":"kagent","ate.template.atespace":"kagent","ate.template.name":"lab23-qua-lon-6be2260af60f"},"message":"materialize Agent Plugins: materialize agent plugins: materialize plugin 0: validate mounted artifact: artifact contains mor
+{"time":"2026-11-29T20:07:19.480686885Z","level":"INFO","msg":"Handle RPC","method":"/ateworker.Worker/RunWorkload","req":{"atespace":"kagent","actor_name":"d555f9c9-8f9f-4f70-9fd1-a342f4a07cd2","actor_uid":"e66a2d9f-ee76-4c1c-8b36-630fb9311833","actor_template_atespace":"kagent","actor_template_name":"lab23-qua-lon-6be2260af60f","runsc_path":"/var/lib/ate/actors/e66a2d9f-ee76-4c1c-8b36-630fb93118
+== lab23-sai-digest
+desired=250f874f4639048055b9965ea913ea93fe286d7bbfdb4931f8acc8cc595eccae latest=
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=False [ActorTemplatePending] rebuilding after golden failure, retry 1; waiting for the ActorTemplate golden snapshot
+== lab23-git
+desired=e70359248ef7119355ca71356283fd6c52c9c3cdb5b7122cd095d98bd77dcfa7 latest=
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=False [ActorTemplatePending] rebuilding after golden failure, retry 1; waiting for the ActorTemplate golden snapshot
+{"labels":{"ate.actor.container.name":"kagent","ate.actor.name":"19a63ddc-6916-4247-a3f8-700fb1a9b6f1","ate.actor.uid":"02895453-b828-4517-ac77-e057c8116bfb","ate.atespace":"kagent","ate.template.atespace":"kagent","ate.template.name":"lab23-git-e70359248ef7"},"message":"Initialized empty Git repository in /plugins/standalone-0/.git/","time":"2026-11-29T20:07:06.629050175Z"}
+{"labels":{"ate.actor.container.name":"kagent","ate.actor.name":"19a63ddc-6916-4247-a3f8-700fb1a9b6f1","ate.actor.uid":"02895453-b828-4517-ac77-e057c8116bfb","ate.atespace":"kagent","ate.template.atespace":"kagent","ate.template.name":"lab23-git-e70359248ef7"},"message":"fatal: unable to access 'https://github.com/anthropics/skills/': Could not resolve host: github.com (Domain name not found)","ti
+{"labels":{"ate.actor.container.name":"kagent","ate.actor.name":"19a63ddc-6916-4247-a3f8-700fb1a9b6f1","ate.actor.uid":"02895453-b828-4517-ac77-e057c8116bfb","ate.atespace":"kagent","ate.template.atespace":"kagent","ate.template.name":"lab23-git-e70359248ef7"},"message":"materialize Agent Plugins: materialize agent plugins: materialize skill \"internal-comms\": exit status 128","time":"2026-11-29T
+[exit=0  0.7s]
+
+########## [khoi 9, dong 158] G — Lỗi controller bắt lúc biên dịch
+$ kubectl apply -f $M/05-loi-bien-dich.yaml
+agent.api.kagent.dev/lab23-ten-xuyet created
+agent.api.kagent.dev/lab23-30-image created
+[exit=0  0.1s]
+$ sleep 20
+[exit=0  20.0s]
+$ for a in lab23-ten-xuyet lab23-30-image; do echo "== $a"; rev $a; cond $a; done
+== lab23-ten-xuyet
+desired=d72bfb2b508ff94477ed432d090feadf3880e2b770d4c593f2c15f9e03ce208d latest=
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=True [Compatible] Resolved configuration is compatible with the Harness
+Ready=False [ActorTemplateRetrying] golden build failed (GoldenActorCrashed): could not pull image ttl.sh/kagent-lab23-gia/skill@sha256:0000000000000000000000000000000000000000000000000000000000000000, retry 1 at 2026-11-29T20:07:58Z
+== lab23-30-image
+desired= latest=
+Accepted=True [Accepted] Agent explicitly selects its template and harness
+EgressPoliciesApplied=True [Applied] All requested egress grants are admitted
+ResolvedRefs=True [Resolved] All runtime references resolved
+Compatible=False [ActorTemplateInvalid] runtime revision has 33 volumes and 33 container mounts; Substrate supports at most 32 volumes and 32 mounts per container
+Ready=False [Blocked] blocked by Compatible
+[exit=0  0.2s]
+
+########## [khoi 10, dong 219] Dọn dẹp
+$ kagent agent session list          # còn Session nào thì: del <ID>
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ kubectl delete -f $M/05-loi-bien-dich.yaml -f $M/03-loi-luc-chay.yaml -f $M/02-plugin.yaml -f $M/01-skill.yaml --ignore-not-found
+agent.api.kagent.dev "lab23-ten-xuyet" deleted from kagent namespace
+agent.api.kagent.dev "lab23-30-image" deleted from kagent namespace
+agent.api.kagent.dev "lab23-claude-format" deleted from kagent namespace
+agent.api.kagent.dev "lab23-qua-lon" deleted from kagent namespace
+agent.api.kagent.dev "lab23-sai-digest" deleted from kagent namespace
+agent.api.kagent.dev "lab23-git" deleted from kagent namespace
+agent.api.kagent.dev "lab23-plugin" deleted from kagent namespace
+agent.api.kagent.dev "lab23-plugin-rong" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab23-writer" deleted from kagent namespace
+agent.api.kagent.dev "lab23-writer" deleted from kagent namespace
+[exit=0  0.1s]
+$ podman rmi $(podman images --format '{{.Repository}}:{{.Tag}}' | grep kagent-lab23-)
+Untagged: ttl.sh/kagent-lab23-6495dac9-lon:24h
+Untagged: ttl.sh/kagent-lab23-6495dac9-claude:24h
+Untagged: ttl.sh/kagent-lab23-6495dac9-plugin:24h
+Untagged: ttl.sh/kagent-lab23-6495dac9-skill-v2:24h
+Untagged: ttl.sh/kagent-lab23-6495dac9-skill:24h
+Deleted: e5e5dcdb2a5836a7f4827a1d189b1fecec55cfc1917fd3d80fb00bddb6819202
+Deleted: 688ca995d30fa0af3b1e09fea38aed579303053cd9a1e32b03270b1c7cc8c638
+Deleted: d5a9df6b7f276e7fbb3705584360a10192e4e8c79e375ca513385b86f850f6bd
+Deleted: 5390293d0572a645bc60d189280ccf8dc9adaf9054cf1b314236de68e248208e
+Deleted: f747e5cf2651eb97f1a145a922427be4e3e59f87958a34ae8dad7b68fb475dbb
+[exit=0  0.4s]
+$ rm -rf $B
+[exit=0  0.2s]
+$ # Image trên ttl.sh tự hết hạn sau 24 giờ. Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-11-30 03:07:51

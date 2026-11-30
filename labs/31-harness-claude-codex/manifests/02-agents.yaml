@@ -1,0 +1,220 @@
+# Mười agent: chín agent mỗi cái thử một ràng buộc của Harness codex/claude, cộng một agent đối chứng trên Harness kagent.
+# Cần 01-mau.yaml đã apply.
+---
+# codex + ModelConfig Gemini
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab31-codex-gemini
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "codex + ModelConfig Gemini"
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You are a concise assistant.
+  harnessRef:
+    name: codex-default
+
+---
+# claude + ModelConfig Gemini
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab31-claude-gemini
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "claude + ModelConfig Gemini"
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You are a concise assistant.
+  harnessRef:
+    name: claude-default
+
+---
+# claude + Anthropic (key gia), khong tool
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab31-claude-ok
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "claude + Anthropic (key gia), khong tool"
+      modelConfig:
+        name: lab31-anthropic
+      systemPrompt: You are a concise assistant.
+  harnessRef:
+    name: claude-default
+
+---
+# claude + chon mot phan tool
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab31-claude-mot-phan
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "claude + chon mot phan tool"
+      modelConfig:
+        name: lab31-anthropic
+      systemPrompt: You are a concise assistant.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: kagent-tool-server
+            tools:
+              - k8s_get_resources
+  harnessRef:
+    name: claude-default
+
+---
+# codex + RemoteMCPServer SSE
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab31-codex-sse
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "codex + RemoteMCPServer SSE"
+      modelConfig:
+        name: lab31-gemini-qua-openai
+      systemPrompt: You are a concise assistant.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: lab31-sse
+  harnessRef:
+    name: codex-default
+
+---
+# codex + mot server gan hai binding
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab31-codex-hai-binding
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "codex + mot server gan hai binding"
+      modelConfig:
+        name: lab31-gemini-qua-openai
+      systemPrompt: You are a concise assistant.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: kagent-tool-server
+            tools:
+              - k8s_get_resources
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: kagent-tool-server
+            tools:
+              - k8s_delete_resource
+            requireApproval: true
+  harnessRef:
+    name: codex-default
+
+---
+# claude + ModelConfig co defaultHeaders
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab31-claude-header
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "claude + ModelConfig co defaultHeaders"
+      modelConfig:
+        name: lab31-anthropic-header
+      systemPrompt: You are a concise assistant.
+  harnessRef:
+    name: claude-default
+
+---
+# claude + subagent co tool rieng
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab31-claude-con-co-tool
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "claude + subagent co tool rieng"
+      modelConfig:
+        name: lab31-anthropic
+      systemPrompt: You are a concise assistant.
+      tools:
+        - subAgent:
+            name: looker
+            description: Looks up Kubernetes resources.
+            templateRef:
+              name: lab31-con-co-tool
+  harnessRef:
+    name: claude-default
+
+---
+# claude + structured output
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab31-claude-schema
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "claude + structured output"
+      modelConfig:
+        name: lab31-anthropic
+      systemPrompt: You are a concise assistant.
+      outputSchema:
+        type: object
+        properties:
+          a:
+            type: string
+  harnessRef:
+    name: claude-default
+
+---
+# doi chung: kagent + chon mot phan tool + subagent co tool
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab31-kagent-doi-chung
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: "doi chung: kagent + chon mot phan tool + subagent co tool"
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You are a concise assistant.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: kagent-tool-server
+            tools:
+              - k8s_get_resources
+        - subAgent:
+            name: looker
+            description: Looks up Kubernetes resources.
+            templateRef:
+              name: lab31-con-co-tool
+  harnessRef:
+    name: kagent-default

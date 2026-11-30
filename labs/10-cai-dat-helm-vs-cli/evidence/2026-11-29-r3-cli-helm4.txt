@@ -1,0 +1,21 @@
+# kagent install --dry-run voi Helm 4.2.2 (2026-11-29)
+$ helm version --short
+v4.2.2+gb05881c
+$ kagent --config manifests/kagent-config.yaml install --provider Gemini --namespace kagent --dry-run --output-dir <tmp>
+Error: failed to plan Helm export: invalid Helm values or chart input
+
+## Cac lenh helm ma CLI goi (ghi bang shim, khong ghi values/key):
+rc=0 helm template kagent-install-values <tmp>/merge -f labs/10-cai-dat-helm-vs-cli/manifests/kagent-values.yaml
+rc=0 helm template kagent-install-values <tmp>/merge
+rc=0 helm template kagent-install-values <tmp>/merge
+rc=0 helm template kagent-install-values <tmp>/merge
+rc=0 helm template kagent-install-values <tmp>/merge
+rc=0 helm template kagent-install-values <tmp>/merge -f labs/10-cai-dat-helm-vs-cli/manifests/kagent-values.yaml
+rc=0 helm template kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent --version 1.0.1 --namespace kagent --show-only templates/controller-deployment.yaml --set providers.default=gemini --set database.postgres.clientCertificate.enabled=true -f - -f <tmp>/kagent.yaml -f <tmp>/values.yaml
+
+## stdout cua lenh cuoi (helm template --show-only controller-deployment.yaml) - 3 dong dau:
+Pulled: ghcr.io/kagent-dev/kagent/helm/kagent:1.0.1
+Digest: sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1
+---
+=> Helm 4 in 'Pulled:/Digest:' ra STDOUT; CLI doc stdout nhu YAML -> 'failed to decode controller deployment' (bi boc thanh thong bao chung).
+   Nguon: go/core/pkg/install/charts.go controllerServiceAccount() (kagent v1.0.1). Voi Helm 3.22.1 dry-run thanh cong.

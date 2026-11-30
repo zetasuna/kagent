@@ -1,5 +1,7 @@
 # ModelConfig viết tay: Gemini mạnh hơn mặc định, giới hạn token đầu ra.
 # Dùng lại Secret kagent-gemini mà scripts/kagent-setup.sh đã tạo (key GOOGLE_API_KEY).
+# Trước 2026-11-29 (vòng kiểm 2) dùng gemini-3.8-flash: Google quá tải gần như mọi lần gọi (503 hoặc treo tới 5 phút)
+# → đổi sang gemini-3.5-flash (thử 3/3 lần HTTP 200 trong 1,2–1,8 s).
 apiVersion: api.kagent.dev/v1alpha3
 kind: ModelConfig
 metadata:
@@ -7,7 +9,7 @@ metadata:
   namespace: kagent
 spec:
   provider: Gemini
-  model: gemini-3.8-flash
+  model: gemini-3.5-flash
   apiKeySecret: kagent-gemini
   apiKeySecretKey: GOOGLE_API_KEY
   gemini:
