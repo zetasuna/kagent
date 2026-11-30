@@ -1,13 +1,13 @@
-# Nguồn gốc snapshot — kagent 1.0.1 / Agent Substrate 1.0.1
+# Nguồn gốc snapshot — kagent 1.0.1 / Agent Substrate 1.0.0
 
-> File tự sinh bởi `scripts/snapshot-upstream.sh` lúc 2026-11-26T01:40:33Z. Đừng sửa tay — chạy lại script.
+> File tự sinh bởi `scripts/snapshot-upstream.sh` lúc 2026-11-29T13:07:31Z. Đừng sửa tay — chạy lại script.
 
 ## Phiên bản và commit
 
 | Thành phần | Phiên bản | Commit |
 |---|---|---|
 | kagent | `v1.0.1` | [`558e3d761d8e`](https://github.com/kagent-dev/kagent/tree/558e3d761d8ed2b0d23bfef1867a9d1915210121) |
-| Agent Substrate | `v1.0.1` | [`7ce6f439239c`](https://github.com/kagent-dev/substrate/tree/7ce6f439239c568285f6d897aaa4afd47752c775) |
+| Agent Substrate | `v1.0.0` | [`563df06f6be7`](https://github.com/kagent-dev/substrate/tree/563df06f6be751c101539986896c17c55aa22a9d) |
 | Docs (kagent-dev/website) | `54d3eb31eaa9d930220f5b2459ed9c07b58cf9aa` lúc 2026-11-25T20:58:37Z | [`54d3eb31eaa9`](https://github.com/kagent-dev/website/tree/54d3eb31eaa9d930220f5b2459ed9c07b58cf9aa) |
 
 ## Chart Helm (OCI)
@@ -16,10 +16,10 @@
 |---|---|---|
 | `kagent-crds` | 1.0.1 | `sha256:6fda1c3d10ebc67b7e38dc8361700aebbe5ee73fcc205c5fd2cc2de9e1b85eeb` |
 | `kagent` | 1.0.1 | `sha256:1c491dde742b91acd8056786177279d3ba8d61fc2c314f6dce66d00ea4bfe9c1` |
-| `substrate-crds` | 1.0.1 | `sha256:3ed670bacd5680ecbcafc9d4a6c95ef90a20f96568b1ba621d0c9c7e411eb084` |
-| `substrate-podcert` | 1.0.1 | `sha256:366b0431ed99cd4ff74f49cb7746329a722c9f8ec9ce0ab4d0670817b34deb80` |
-| `substrate-atelet` | 1.0.1 | `sha256:233e1ed8f74a202abca851c43adee88849482d8ce37760b8be65f4d96fbc8ca3` |
-| `substrate` | 1.0.1 | `sha256:336c12f7f265e1b6400529eb1ef69c8d0765872d810f18f97525c66d2ba90f86` |
+| `substrate-crds` | 1.0.0 | `sha256:2d1b331c4774dcb88d2d5ebcb017b294a43b4bfb5abeca719534bbc73c14c8d4` |
+| `substrate-podcert` | 1.0.0 | `sha256:b21ec973ad28c9a417ce7167269bdf403a338ce96ff72cd422b5da987f9247cd` |
+| `substrate-atelet` | 1.0.0 | `sha256:d1f92b24afe45c34b87f56446fb450f46c3e13869951df475867c7096ddf403f` |
+| `substrate` | 1.0.0 | `sha256:2098ad8f79e8d00ffe5647286745ed1bf65531ce0b930175d83c8645345ac546` |
 
 ## Image runtime mặc định của Harness (`charts/kagent/builtin-harness-images.json`)
 
@@ -44,5 +44,5 @@
 ## Tạo lại đúng snapshot này
 
 ```bash
-KAGENT_VERSION=1.0.1 SUBSTRATE_VERSION=1.0.1 WEBSITE_REF=54d3eb31eaa9d930220f5b2459ed9c07b58cf9aa ./scripts/snapshot-upstream.sh
+KAGENT_VERSION=1.0.1 SUBSTRATE_VERSION=1.0.0 WEBSITE_REF=54d3eb31eaa9d930220f5b2459ed9c07b58cf9aa ./scripts/snapshot-upstream.sh
 ```

@@ -706,9 +706,6 @@ kind: PersistentVolumeClaim
 metadata:
   name: rustfs-data
   namespace: ate-system
-  annotations:
-    # helm uninstall keeps the database that refers to these snapshots.
-    helm.sh/resource-policy: keep
 spec:
   accessModes:
   - ReadWriteOnce
@@ -1190,7 +1187,7 @@ spec:
         effect: NoSchedule
       initContainers:
       - name: objectstore-plugin
-        image: ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.0.0
         restartPolicy: Always
         args:
         - node
@@ -1248,7 +1245,7 @@ spec:
           readOnly: true
       containers:
       - name: atelet
-        image: ghcr.io/kagent-dev/substrate/atelet:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/atelet:v1.0.0
         args:
         - "--preview="
         - --objectstore-plugin-socket=/run/objectstore-plugin/node.sock
@@ -1409,7 +1406,7 @@ spec:
       terminationGracePeriodSeconds: 40
       initContainers:
       - name: objectstore-plugin
-        image: ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.0.0
         restartPolicy: Always
         args:
         - control
@@ -1476,7 +1473,7 @@ spec:
           capabilities:
             add: [NET_BIND_SERVICE]
             drop: [ALL]
-        image: ghcr.io/kagent-dev/substrate/ateapi:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/ateapi:v1.0.0
         resources:
           limits:
             cpu: "2"
@@ -1649,7 +1646,7 @@ spec:
           runAsNonRoot: true
           capabilities:
             drop: [ALL]
-        image: ghcr.io/kagent-dev/substrate/atecontroller:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/atecontroller:v1.0.0
         resources:
           limits:
             cpu: "1"
@@ -1733,7 +1730,7 @@ spec:
       serviceAccountName: ate-idp-server
       containers:
       - name: ate-idp-server
-        image: ghcr.io/kagent-dev/substrate/ate-idp-server:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/ate-idp-server:v1.0.0
         resources:
           {}
         args:
@@ -1829,7 +1826,7 @@ spec:
             fieldRef:
               fieldPath: status.podIP
         - name: RUST_LOG
-          value: "info"
+          value: debug
         ports:
         - name: https
           containerPort: 8443
@@ -2035,7 +2032,7 @@ spec:
         runAsNonRoot: true
       containers:
       - name: k8s-credential-provider
-        image: ghcr.io/kagent-dev/substrate/kubernetes-secrets:v1.0.1
+        image: ghcr.io/kagent-dev/substrate/kubernetes-secrets:v1.0.0
         resources:
           limits:
             cpu: 500m
