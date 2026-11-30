@@ -1,43 +1,48 @@
 # Thuật ngữ
 
-> Sắp xếp theo bảng chữ cái. Mỗi mục: định nghĩa 1–2 câu + liên kết tới doc/lab liên quan.
-> Nguồn đối chiếu: `reference/glossary` trong [`upstream/1.0.1/docs-index.md`](../upstream/1.0.1/docs-index.md).
+> Sắp xếp theo bảng chữ cái. Mỗi mục: định nghĩa 1–2 câu + liên kết tới doc/lab liên quan. Nguồn đối chiếu: `reference/glossary` trong [`upstream/1.0.1/docs-index.md`](../upstream/1.0.1/docs-index.md) — trang này sinh từ `docs-site/data/glossary.yaml` của repo website (commit `54d3eb31`, ghi trong [`NGUON.md`](../upstream/1.0.1/NGUON.md)). Định nghĩa là 📄 nếu không ghi khác; ✅ = đã thấy trên homelab.
 
 | Thuật ngữ | Giải thích |
 |-----------|------------|
-| A2A (Agent2Agent) | |
-| Actor | |
-| ActorTemplate | |
-| Agent | |
-| Agent Substrate (ATE) | |
-| AgentTemplate | |
-| agentgateway | |
-| atelet | |
-| atespace | |
-| Checkpoint / Fork | |
-| ClusterTrustBundle | |
-| Compaction | |
-| Creator ownership | |
-| EgressPolicy | |
-| Golden snapshot | |
-| gVisor | |
-| Harness | |
-| HITL (human-in-the-loop) | |
-| kagent-tool-server | |
-| MCP (Model Context Protocol) | |
-| microVM | |
-| ModelConfig | |
-| ModelProviderConfig | |
-| Plugin | |
-| PodCertificateRequest | |
-| RemoteMCPServer | |
-| Revision | |
-| rustfs | |
-| Sandbox / SandboxTemplate | |
-| Scheduled run | |
-| Session | |
-| Share | |
-| Skill | |
-| SPIFFE | |
-| Subagent | |
-| WorkerPool | |
+| A2A (Agent2Agent) | Giao thức mà người gọi và agent khác dùng để nói chuyện với một Agent. `contextId` của cuộc hội thoại chính là Session ID, nên gửi tin tiếp với cùng ID là nói tiếp cùng cuộc hội thoại. kagent phục vụ A2A qua HTTP JSON-RPC (`/agents/{namespace}/{name}`) và gRPC (`lf.a2a.v1.A2AService`) trên cổng 8083 — [lab 14](../labs/14-vong-doi-session/), [lab 24](../labs/24-human-in-the-loop/), lab 42. · chương [12](12-api-va-giao-dien.md#giao-dien) |
+| Actor | Đơn vị tính toán trong sandbox, do Agent Substrate cung cấp, chạy vòng hội thoại của một Session; mỗi Session có đúng một Actor tên `session-<session-id>`. Actor suspend sau mỗi lượt và resume khi có tin nhắn ✅ (smoke test của `kagent-verify.sh`) — [01](01-khai-niem-cot-loi.md#actor), [lab 30](../labs/30-suspend-checkpoint-fork/). · chương [07](07-runtime.md#ngu-thuc) |
+| ActorTemplate | Định nghĩa đã biên dịch, bất biến, mà controller sinh ra từ một Agent; mọi Actor được tạo từ một ActorTemplate. Mỗi revision có ActorTemplate riêng, Substrate từ chối sửa spec sau khi tạo — [02](02-kien-truc.md), [lab 12](../labs/12-agent-dau-tien/). · chương [01](01-khai-niem-cot-loi.md#revision) |
+| Agent | Custom resource ghép một AgentTemplate với một Harness; mỗi bên là spec inline hoặc tham chiếu tới tài nguyên có sẵn. Controller biên dịch cặp này thành revision; Agent báo trạng thái qua 5 condition (Accepted, EgressPoliciesApplied, ResolvedRefs, Compatible, Ready) ✅ — [12](12-api-va-giao-dien.md#agent), [lab 12](../labs/12-agent-dau-tien/). · chương [01](01-khai-niem-cot-loi.md#agent) |
+| Agent Substrate (ATE) | Runtime mà kagent chạy agent trên đó: ghép nhiều Actor có sandbox lên một nhóm Worker chạy sẵn, suspend Actor nhàn rỗi thành snapshot. Cài thành 4 chart (`substrate-crds`, `substrate-podcert`, `substrate-atelet`, `substrate`) trong namespace `ate-system`, luôn cùng phiên bản với kagent ✅ — [02](02-kien-truc.md), [03](03-cai-dat.md). |
+| AgentTemplate | Custom resource định nghĩa agent *làm gì*: model, system prompt, tool, skill, plugin, output schema. Chỉ chạy khi một Agent ghép nó với Harness; một template dùng được cho nhiều Agent — [01](01-khai-niem-cot-loi.md), [lab 13](../labs/13-prompt-va-template/). |
+| agentgateway | Proxy của dự án agentgateway. Trong kagent nó là data plane của egress gateway (Deployment `atenet-egress`, container `agentgateway`, ✅ tên container trên homelab), nơi kiểm egress policy và chèn credential; cũng có thể đặt làm gateway cho model (`examples/agentgateway`) — [lab 34](../labs/34-egress-policy/), lab 44. · chương [02](02-kien-truc.md#thanh-phan-substrate) |
+| atelet | Thành phần Substrate chạy dạng DaemonSet trên mỗi node: dựng sandbox cho Worker, tự kéo image của agent, và làm device plugin quảng bá `ate.dev/kvm` cho node có KVM (✅ homelab: `ate.dev/kvm: 4096` trên 2 worker) — [02](02-kien-truc.md), [lab 35](../labs/35-workerpool-sandbox-class/). |
+| Atespace | Ranh giới cô lập mà một Actor thuộc về, và là nửa đầu danh tính của nó. Là tài nguyên toàn cục của Substrate, **không** phải namespace Kubernetes: xoá namespace không xoá atespace. kagent đặt atespace theo namespace của Agent — [02](02-kien-truc.md). · chương [01](01-khai-niem-cot-loi.md#actor) |
+| Checkpoint / Fork | Checkpoint ghim snapshot mà Session vừa suspend vào và ghi lại transcript đã tới đâu: gắn Tag `checkpoint-<id>` để Substrate không thu dọn. Fork là Session thứ hai tạo từ checkpoint, phát lại hội thoại tới lượt được ghim rồi đi riêng, dùng revision của checkpoint. Chưa có lệnh CLI; dùng gRPC `CheckpointService` hoặc MCP — [lab 30](../labs/30-suspend-checkpoint-fork/). · chương [07](07-runtime.md#checkpoint-fork) |
+| ClusterTrustBundle | API Kubernetes (`certificates.k8s.io`) công bố bộ CA cho cả cluster. Substrate công bố các CA pool của nó dưới tên `*.ate.dev`; cần Kubernetes ≥ 1.37. Gỡ bằng Helm vẫn để lại 4 ClusterTrustBundle ✅ (lab 10) — [03](03-cai-dat.md), [troubleshooting](troubleshooting.md). |
+| Compaction | Tóm tắt các event cũ của Session để prompt không phình mãi. Cấu hình trên Harness (`spec.kagent.compaction`): sliding window (`compactionInterval`, `overlapSize`) hoặc tail retention (`tokenThreshold`, `eventRetentionSize`), có thể dùng summarizer model riêng — [lab 27](../labs/27-context-compaction/). · chương [06](06-hanh-vi-agent.md#compaction) |
+| Creator ownership | Session, schedule, Sandbox chỉ hiện với danh tính đã tạo ra nó; người khác gọi nhận `NotFound`. Ở chế độ auth `insecure` mặc định, ai cũng tự khai danh tính qua `X-User-Id`, nên đây chỉ là phân vùng dữ liệu, không phải ranh giới bảo mật — [10](10-bao-mat.md), [lab 14](../labs/14-vong-doi-session/), [lab 28](../labs/28-scheduled-runs/). |
+| Declarative agent | Agent dựng từ AgentTemplate thay vì từ code: harness `kagent` đọc cấu hình rồi chạy vòng lặp agent. Đổi hành vi agent = sửa tài nguyên Kubernetes. Đối lập với agent BYO — [lab 12](../labs/12-agent-dau-tien/), [lab 32](../labs/32-byo-agent/). · chương [09](09-harness-khac-va-byo.md#bon-harness) |
+| EgressPolicy | Custom resource cấp thêm đích đi ra ngoài (origin `https://host[:port]`) và tuỳ chọn chèn credential (từ Secret hoặc Actor JWT) cho Agent hoặc SandboxTemplate chọn nó qua `egressPolicyRefs`. Chỉ cấp thêm, không bớt được đích kagent tự suy ra — [10](10-bao-mat.md#mang), [lab 34](../labs/34-egress-policy/). · chương [08](08-sandbox-va-egress.md#egresspolicy) |
+| Golden snapshot | Snapshot dùng chung cho mọi Actor của một ActorTemplate, chụp một lần bằng cách khởi động workload tạm trong atespace `ate-golden`. Agent chỉ `Ready` sau khi golden snapshot xong (`waiting for the ActorTemplate golden snapshot`); dựng lỗi thì báo `GoldenActorCrashed` ✅ (lab 10) — [lab 12](../labs/12-agent-dau-tien/), [troubleshooting](troubleshooting.md). · chương [07](07-runtime.md#snapshot) |
+| gVisor | Kernel chạy trong user space, cô lập workload khỏi kernel của host bằng cách chặn system call. Bản cài mặc định biên dịch ActorTemplate sang sandbox class `gvisor`. Cần node cho phép user namespace (docs không nhắc, ✅ lab 10) — [10](10-bao-mat.md#co-lap). · chương [07](07-runtime.md#sandbox-class) |
+| Harness | Custom resource định nghĩa agent *được chạy thế nào*: harness nào thực thi (`kagent`, `codex`, `claude`, `byo`), image workload, WorkerPool và nơi lưu snapshot; memory và compaction cũng đặt ở đây (`spec.kagent`) — [01](01-khai-niem-cot-loi.md), [lab 12](../labs/12-agent-dau-tien/), [lab 31](../labs/31-harness-claude-codex/). · chương [09](09-harness-khac-va-byo.md#bon-harness) |
+| HITL (human-in-the-loop) | Cơ chế để agent dừng giữa lượt chờ người: xin duyệt trước khi gọi tool của binding đặt `requireApproval`, hoặc hỏi lại bằng tool `ask_user`. Là extension A2A `https://kagent.dev/extensions/hitl/v1`; client không bật extension (như CLI) thì task kẹt `INPUT_REQUIRED` — [lab 24](../labs/24-human-in-the-loop/). · chương [06](06-hanh-vi-agent.md#hitl) |
+| kagent-tool-server | MCP server cài kèm kagent (Deployment `kagent-tools`, RemoteMCPServer `kagent-tool-server`) với 126 tool cho Kubernetes, Helm, Istio, Argo, Cilium, Prometheus, Kubescape ✅ (lab 10; docs ghi 124). Mặc định bind ClusterRole cluster-admin và có tool `shell` — [10](10-bao-mat.md#tool-server), [lab 20](../labs/20-builtin-tools/). · chương [05](05-tool-mcp-subagent-skill.md#tool-server) |
+| MCP (Model Context Protocol) | Giao thức mở để đưa tool và resource cho model. kagent tới một MCP server qua RemoteMCPServer, AgentTemplate chọn từng tool trong đó. kagent cũng tự phục vụ một MCP server ở `/mcp` cổng 8083 (`kagent-api`) — [lab 21](../labs/21-remote-mcp-server/), lab 43. · chương [05](05-tool-mcp-subagent-skill.md#mcp) |
+| microVM | Sandbox class `microvm`: chạy workload trong máy ảo nhẹ (Cloud Hypervisor + kernel Kata Containers). Cần node có KVM, Worker build `ateworker-microvm` và SandboxConfig `microvm` — [lab 35](../labs/35-workerpool-sandbox-class/). · chương [07](07-runtime.md#sandbox-class) |
+| ModelConfig | Custom resource chỉ một model ở một provider, kèm credential để gọi. AgentTemplate tham chiếu theo tên; key nằm ở egress gateway, không vào Actor ✅ (lab 11) — [12](12-api-va-giao-dien.md#modelconfig), [lab 11](../labs/11-modelconfig/). · chương [04](04-model-va-provider.md#modelconfig) |
+| ModelProviderConfig | Custom resource để tự khám phá danh sách model của một provider. Ở 1.0.1 chưa có phần xử lý: không có condition, `MODELS` trống ❌ (lab 11; bản sửa kagent#3752 chưa merge) — [lab 11](../labs/11-modelconfig/). · chương [04](04-model-va-provider.md#modelproviderconfig) |
+| Plugin | Gói mà AgentTemplate gắn qua `spec.plugins`: chứa skill và có thể khai báo MCP server (`mcp.json`), theo đặc tả Agent Plugins (`plugin.json` ở gốc). Chỉ bật skill có trong allowlist `plugins[].skills` — [lab 23](../labs/23-skills-plugins/). · chương [05](05-tool-mcp-subagent-skill.md#plugin) |
+| PodCertificateRequest | API Kubernetes (`certificates.k8s.io`) cho phép pod xin chứng chỉ X.509 do signer cấp. Substrate dùng nó (chart `substrate-podcert`) để cấp danh tính cho thành phần và Actor; cần Kubernetes ≥ 1.37 — [03](03-cai-dat.md#yeu-cau). |
+| RemoteMCPServer | Custom resource trỏ tới một MCP server mà cluster tới được (`STREAMABLE_HTTP` hoặc `SSE`); là loại server duy nhất mà tool binding chấp nhận. Controller đọc danh sách tool vào `status.discoveredTools` — [12](12-api-va-giao-dien.md#remotemcpserver), [lab 21](../labs/21-remote-mcp-server/). · chương [05](05-tool-mcp-subagent-skill.md#mcp) |
+| Revision | Kết quả biên dịch bất biến của một Agent, định danh bằng digest nội dung (SHA-256). Session chạy revision lúc nó được tạo suốt đời, nên sửa Agent chỉ ảnh hưởng Session tạo sau — [01](01-khai-niem-cot-loi.md#revision), [lab 13](../labs/13-prompt-va-template/). |
+| rustfs | Object store tương thích S3, đi kèm chart Substrate (homelab: lưu cục bộ, không dùng AWS), giữ golden snapshot và snapshot của từng Actor trong bucket `ate-snapshots`. `helm uninstall` giữ PVC `rustfs-data` — [02](02-kien-truc.md#luu-tru), [11](11-van-hanh.md). |
+| Sandbox / SandboxTemplate | Sandbox là môi trường nháp cô lập để chạy lệnh và làm việc với file, tạo từ SandboxTemplate, thuộc về người tạo, hết hạn theo giờ, không có mạng ra ngoài nếu không có EgressPolicy. SandboxTemplate chuẩn bị runtime dùng lại được: image tools (pin digest), env, WorkerPool, nơi lưu snapshot, egress policy — [lab 33](../labs/33-sandbox/). · chương [08](08-sandbox-va-egress.md#template) |
+| Scheduled run | Lịch cron gửi một prompt cố định tới Agent; mỗi lần chạy tạo một Session mới. Lưu trong database (không phải CRD), quản lý qua UI hoặc gRPC `ScheduledRunService`; lỡ giờ quá 30 giây thì bỏ qua — [lab 28](../labs/28-scheduled-runs/). · chương [06](06-hanh-vi-agent.md#scheduled-runs) |
+| Session | Cuộc hội thoại đang chạy với một Agent. Không phải tài nguyên Kubernetes: gRPC API của kagent tạo ra và PostgreSQL theo dõi. Ở trạng thái `READY` suốt đời, kể cả khi Actor đang suspend — [lab 14](../labs/14-vong-doi-session/). · chương [01](01-khai-niem-cot-loi.md#session) |
+| Share | Token chia sẻ quyền **đọc** một Session cho người khác. `config.sessions.shareMaxTtl` mặc định `0s` nên share không đặt `ttl` thì không hết hạn — [lab 14](../labs/14-vong-doi-session/). · chương [06](06-hanh-vi-agent.md#share) |
+| Skill | Gói kiến thức agent có thể dùng: thư mục có `SKILL.md` (front matter `name`, `description`) cùng script, tool dòng lệnh, file tham chiếu. Gắn vào AgentTemplate bằng nguồn bất biến (OCI pin digest; `git`/S3 chưa chạy được ở 1.0.1) — [lab 23](../labs/23-skills-plugins/). · chương [05](05-tool-mcp-subagent-skill.md#skill) |
+| Snapshot | Trạng thái lưu trong object storage khi Actor suspend; resume khôi phục từ snapshot mới nhất. kagent dùng scope `Data`: chỉ giữ volume bền `/data` — [lab 30](../labs/30-suspend-checkpoint-fork/). · chương [07](07-runtime.md#snapshot) |
+| SPIFFE | Chuẩn danh tính cho workload. Substrate cấp danh tính dạng SPIFFE cho thành phần và Actor; controller kagent nói chuyện với Substrate API bằng mTLS SPIFFE, nên vẫn chạy khi cấu hình issuer JWT sai ✅ (lab 10) — [10](10-bao-mat.md#danh-tinh). |
+| Subagent | Một AgentTemplate khác được gắn làm tool qua `tools[].subAgent` (cùng namespace). Chỉ lồng 1 cấp, cả cây chạy trong Actor của agent cha; subagent nhận luôn cuộc hội thoại — [01](01-khai-niem-cot-loi.md#subagent), [lab 22](../labs/22-subagent/). |
+| Tag | Tài nguyên Substrate đặt tên ổn định cho một snapshot và giữ nó không bị thu dọn; checkpoint của kagent là một Tag `checkpoint-<id>` — [lab 30](../labs/30-suspend-checkpoint-fork/). · chương [07](07-runtime.md#checkpoint-fork) |
+| Tool binding | Một mục trong `spec.tools` của AgentTemplate: hoặc tool từ một MCP server (`mcp`, có thể đặt `requireApproval`), hoặc một AgentTemplate khác nhận việc (`subAgent`) — [lab 20](../labs/20-builtin-tools/), [lab 21](../labs/21-remote-mcp-server/), [lab 22](../labs/22-subagent/). · chương [05](05-tool-mcp-subagent-skill.md#mcp) |
+| Transcript | Bản ghi cuộc hội thoại của Session, lưu phía server, chỉ được ghi thêm. Còn nguyên qua các lần Actor suspend; runtime resume không làm nó ngắn lại — [lab 14](../labs/14-vong-doi-session/). |
+| Worker | Pod chạy sẵn, có sandbox, chứa Actor; Actor được ghép lên các Worker theo thời gian. **Docs mâu thuẫn**: glossary nói mỗi Worker chứa tối đa 1 Actor, trang `about/architecture/agent-substrate` nói một Worker chứa nhiều Actor (capacity 1000) — ✅ trang kiến trúc đúng: Worker báo `capacity.actors: 1000` ([lab 35](../labs/35-workerpool-sandbox-class/)) và chạy 2 Actor cùng lúc ([lab 33](../labs/33-sandbox/)); số chạy thật bị giới hạn bởi CPU/RAM node. · chương [07](07-runtime.md#worker) |
+| WorkerPool | Custom resource (`ate.dev/v1`) khai báo số Worker cần chạy và sandbox class của chúng; phải có trước khi Agent nào biên dịch được. Bản cài tạo `kagent-default`: 1 Worker, class `gvisor` ✅ — [lab 35](../labs/35-workerpool-sandbox-class/). · chương [07](07-runtime.md#worker) |

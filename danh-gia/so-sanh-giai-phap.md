@@ -1,7 +1,6 @@
 # So sánh với giải pháp khác
 
-> Trạng thái: ⬜ khung — mới điền cột kagent (📄). Mọi ô của giải pháp khác phải có nguồn (link docs/repo,
-> phiên bản, ngày đọc) như cột kagent; chưa có nguồn thì để `—`.
+> Trạng thái: ⬜ khung — mới điền cột kagent (📄). Mọi ô của giải pháp khác phải có nguồn (link docs/repo, phiên bản, ngày đọc) như cột kagent; chưa có nguồn thì để `—`.
 
 ## Ứng viên và lý do so sánh
 

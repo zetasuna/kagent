@@ -1,7 +1,6 @@
 # Troubleshooting
 
-> Tích luỹ dần. Mỗi mục theo khung: **Triệu chứng → Nguyên nhân → Cách sửa → Nguồn** (lab / issue / docs).
-> Mục chỉ lấy từ docs (chưa gặp thật) ghi 📄; gặp thật trên homelab thì ghi lab và đổi thành ✅.
+> Tích luỹ dần. Mỗi mục theo khung: **Triệu chứng → Nguyên nhân → Cách sửa → Nguồn** (lab / issue / docs). Mục chỉ lấy từ docs (chưa gặp thật) ghi 📄; gặp thật trên homelab thì ghi lab và đổi thành ✅.
 
 ## Lệnh chẩn đoán hay dùng
 
@@ -19,126 +18,259 @@ kubectl -n kagent describe workerpool kagent-default
 
 ## Cài đặt
 
-### Controller báo `dial ate-api ... context deadline exceeded`
+### Controller báo `dial ate-api ... context deadline exceeded` (📄)
+
 - **Nguyên nhân:** namespace `kagent` thiếu nhãn `ate.dev/api-access=true`
 - **Cách sửa:** `kubectl label ns kagent ate.dev/api-access=true --overwrite` rồi restart controller
 - **Nguồn:** `setup/installation`
 
-### Pod atelet / worker gVisor không tạo được
+### Pod atelet / worker gVisor không tạo được (✅ lab 10, 2026-11-29)
+
 - **Nguyên nhân:** PodSecurity `baseline` chặn hostPath / capability
 - **Cách sửa:** gán `pod-security.kubernetes.io/enforce=privileged` cho namespace rồi rollout restart
-- **Nguồn:** ❓ docs không nhắc — script luôn gán sẵn nên chưa tái hiện được (lab 10)
+- **Nguồn:** docs không nhắc; tái hiện ở lab 10 với bản cài CLI trên Talos (`enforce: baseline` mặc định) — chi tiết ở mục `kagent install treo ~5 phút…` bên dưới.
 
 ### `kubectl ate get actors` → `Unauthenticated desc = invalid bearer token` (✅ lab 10, 2026-11-26)
-- **Triệu chứng:** controller kagent vẫn chạy bình thường (dùng mTLS SPIFFE), nhưng mọi client dùng token
-  ServiceAccount (`kubectl ate`, `ate-system/ate-client`) bị Substrate API từ chối.
-- **Nguyên nhân:** ConfigMap `ate-system/ate-api-authentication` dùng dạng issuer *external* trong khi issuer của
-  cluster là *in-cluster*. Talos quảng bá issuer `https://<ip-control-plane>:6443` — không phải
-  `kubernetes.default.svc` nhưng vẫn là in-cluster (chứng chỉ tự ký, client công khai không đọc được discovery).
-- **Cách sửa:** dùng dạng in-cluster (có `certificateAuthorityFile` + `discoveryTokenFile`) rồi restart
-  `ate-api-server`. Script setup giờ tự nhận diện bằng cách thử tải discovery qua TLS công khai và tự restart khi
-  cấu hình đổi; ép tay: `ISSUER_TYPE=in-cluster ./scripts/kagent-setup.sh`.
+
+- **Triệu chứng:** controller kagent vẫn chạy bình thường (dùng mTLS SPIFFE), nhưng mọi client dùng token ServiceAccount (`kubectl ate`, `ate-system/ate-client`) bị Substrate API từ chối.
+- **Nguyên nhân:** ConfigMap `ate-system/ate-api-authentication` dùng dạng issuer *external* trong khi issuer của cluster là *in-cluster*. Talos quảng bá issuer `https://<ip-control-plane>:6443` — không phải `kubernetes.default.svc` nhưng vẫn là in-cluster (chứng chỉ tự ký, client công khai không đọc được discovery).
+- **Cách sửa:** dùng dạng in-cluster (có `certificateAuthorityFile` + `discoveryTokenFile`) rồi restart `ate-api-server`. Script setup giờ tự nhận diện bằng cách thử tải discovery qua TLS công khai và tự restart khi cấu hình đổi; ép tay: `ISSUER_TYPE=in-cluster ./scripts/kagent-setup.sh`.
+- **Cài bằng `kagent install` (✅ 2026-11-30):** CLI cũng ghi dạng external trên Talos (và không có tuỳ chọn đổi). CLI **giữ nguyên** ConfigMap có sẵn → tạo `ate-system/ate-api-authentication` dạng in-cluster *trước* khi chạy CLI (lệnh ở [lab 10](../labs/10-cai-dat-helm-vs-cli/) bước C); đã cài rồi thì sửa ConfigMap và `kubectl -n ate-system rollout restart deploy/ate-api-server`.
 - **Nguồn:** `setup/installation` (bước "Determine whether the issuer… internal or external")
 
 ### Log controller có `connection refused` tới `kagent-api` / `kagent-tool-server` ngay sau khi cài (✅ 2026-11-26)
-- **Triệu chứng:** ~10 dòng `ERROR "Reconciler error" … discover RemoteMCPServer tools … connection refused` trong
-  khoảng 15 s đầu sau khi pod controller start.
-- **Nguyên nhân:** controller reconcile RemoteMCPServer trước khi MCP server của chính nó (cổng 8083) và pod
-  `kagent-tools` (8084) mở cổng; nó thử lại mỗi ~2 s và hết lỗi đúng lúc hai pod Ready.
-- **Cách sửa:** không cần. Kiểm tra: `kubectl -n kagent get remotemcpservers.api.kagent.dev` → cả hai `ACCEPTED=True`;
-  lỗi còn xuất hiện **sau** khi pod Ready mới đáng xem. `kagent-verify.sh` chỉ xét log sau thời điểm Ready.
+
+- **Triệu chứng:** ~10 dòng `ERROR "Reconciler error" … discover RemoteMCPServer tools … connection refused` trong khoảng 15 s đầu sau khi pod controller start.
+- **Nguyên nhân:** controller reconcile RemoteMCPServer trước khi MCP server của chính nó (cổng 8083) và pod `kagent-tools` (8084) mở cổng; nó thử lại mỗi ~2 s và hết lỗi đúng lúc hai pod Ready.
+- **Cách sửa:** không cần. Kiểm tra: `kubectl -n kagent get remotemcpservers.api.kagent.dev` → cả hai `ACCEPTED=True`; lỗi còn xuất hiện **sau** khi pod Ready mới đáng xem. `kagent-verify.sh` chỉ xét log sau thời điểm Ready.
 
 ### Còn ClusterTrustBundle `*.ate.dev` sau khi gỡ (✅ lab 10)
-- **Nguyên nhân:** podcert controller tạo ClusterTrustBundle cho các signer của Substrate, không có ownerReference
-  nên xoá namespace/Helm release không dọn. Để lại thì lần cài sau có thể tin nhầm CA cũ.
-- **Cách sửa:** `scripts/kagent-cleanup.sh` giờ xoá các bundle có `signerName` thuộc `*.ate.dev` (sau khi gỡ
-  podcert controller), không đụng bundle hệ thống `kubernetes.io/...`.
+
+- **Nguyên nhân:** podcert controller tạo ClusterTrustBundle cho các signer của Substrate, không có ownerReference nên xoá namespace/Helm release không dọn. Để lại thì lần cài sau có thể tin nhầm CA cũ.
+- **Cách sửa:** `scripts/kagent-cleanup.sh` giờ xoá các bundle có `signerName` thuộc `*.ate.dev` (sau khi gỡ podcert controller), không đụng bundle hệ thống `kubernetes.io/...`.
+
+### `kagent install` (cả `--dry-run`) lỗi `failed to plan Helm export: invalid Helm values or chart input` (✅ lab 10, 2026-11-29)
+
+- **Triệu chứng:** lỗi ngay, không nói gì thêm, dù values đúng (bỏ file config hay bỏ `--provider` vẫn lỗi y hệt).
+- **Nguyên nhân:** máy dùng **Helm 4**. Helm 4 in `Pulled: …` và `Digest: …` ra **stdout** khi template chart OCI; CLI đọc stdout như YAML (`controllerServiceAccount()` trong `go/core/pkg/install/charts.go`) nên giải mã thất bại, rồi gói lỗi thành thông báo chung để không lộ values. Docs có ghi "Use Helm 3" nhưng không nói hậu quả.
+- **Cách sửa:** đặt Helm 3 lên đầu `PATH` cho riêng lệnh CLI: `PATH=$PWD/.runs/helm3:$PATH kagent install …` (cách tải Helm 3 có kiểm checksum: [lab 10](../labs/10-cai-dat-helm-vs-cli/), mục Chuẩn bị). Script repo không bị ảnh hưởng (dùng Helm 3 hay 4 đều được).
+
+### `kagent install --dry-run` báo `Error: export directory already exists: <dir>` (✅ lab 10, 2026-11-29)
+
+- **Nguyên nhân:** `--output-dir` phải là thư mục chưa tồn tại — chạy lại lệnh export lần hai là gặp.
+- **Cách sửa:** xoá thư mục cũ trước (`rm -rf <dir>`) hoặc chọn thư mục khác.
+
+### `kagent install` treo ~5 phút rồi `failed to install substrate-atelet: … context deadline exceeded` (✅ lab 10, 2026-11-29)
+
+- **Triệu chứng:** DaemonSet `atelet` `DESIRED 2, CURRENT 0`; event `pods "atelet-…" is forbidden: violates PodSecurity "baseline:latest": hostPath volumes (volumes "ate-base", "kubelet-plugins", "device-plugins", "host-dev")`.
+- **Nguyên nhân:** cluster áp PodSecurity mặc định `enforce: baseline` (Talos mặc định như vậy); CLI tạo `ate-system` mà không gắn nhãn PodSecurity. Docs cài đặt không nhắc PodSecurity.
+- **Cách sửa:** dùng script repo (tự gắn `pod-security.kubernetes.io/enforce=privileged` cho `ate-system` và `kagent`), hoặc tạo namespace và gắn nhãn đó **trước** khi chạy CLI — ✅ 30/11: cài trọn trong 88 s ([lab 10](../labs/10-cai-dat-helm-vs-cli/) bước C). Cần cho cả hai namespace: atelet vi phạm `baseline` vì hostPath, worker gVisor vì AppArmor, capabilities, hostPath, seccomp. Đây là hạ chính sách bảo mật của namespace, cân nhắc trước (xem [10](10-bao-mat.md#co-lap)). Gỡ phần đã cài dở: `PATH=…helm3…:$PATH kagent uninstall` rồi `./scripts/kagent-cleanup.sh -y`.
 
 ## Node / Runtime
 
 ### Agent kẹt `Ready=False (ActorTemplateRetrying)`: `golden build failed (GoldenActorCrashed)` (✅ lab 10)
-- **Triệu chứng:** Accepted/ResolvedRefs/Compatible đều True; log worker
-  (`kubectl -n kagent logs -l ate.dev/worker-pool=kagent-default --all-containers`) có
-  `fork/exec .../gvisor-sentry-prewarmer: no space left on device`.
-- **Nguyên nhân:** gVisor tạo **user namespace** cho mỗi sandbox, nhưng node đặt `user.max_user_namespaces=0`
-  (mặc định cứng hoá của **Talos**). `ENOSPC` ở đây là "hết hạn mức namespace", không phải đầy đĩa.
-  Docs kagent 1.0.1 **không nhắc** điều kiện này.
-- **Cách sửa (Talos, không reboot):**
-  `talosctl -n <ip-worker-1>,<ip-worker-2> patch machineconfig --patch @scripts/talos/userns-patch.yaml --mode=no-reboot`
-  rồi kiểm tra `talosctl -n <ip-worker> read /proc/sys/user/max_user_namespaces` (mong đợi `11255`).
-  Distro khác: `sysctl -w user.max_user_namespaces=11255` và lưu vào `/etc/sysctl.d/`.
-- **Đánh đổi:** bật user namespace làm tăng bề mặt tấn công của kernel — xem [05 — Bảo mật](05-bao-mat.md).
-- **Phòng ngừa:** setup kiểm tra sysctl này trên mọi node trước khi cài (bỏ qua: `SKIP_USERNS_CHECK=true`);
-  verify tự chỉ ra nguyên nhân khi thấy `GoldenActorCrashed`.
+
+- **Triệu chứng:** Accepted/ResolvedRefs/Compatible đều True; log worker (`kubectl -n kagent logs -l ate.dev/worker-pool=kagent-default --all-containers`) có `fork/exec .../gvisor-sentry-prewarmer: no space left on device`.
+- **Nguyên nhân:** gVisor tạo **user namespace** cho mỗi sandbox, nhưng node đặt `user.max_user_namespaces=0` (mặc định cứng hoá của **Talos**). `ENOSPC` ở đây là "hết hạn mức namespace", không phải đầy đĩa. Docs kagent 1.0.1 **không nhắc** điều kiện này.
+- **Cách sửa (Talos, không reboot):** `talosctl -n <ip-worker-1>,<ip-worker-2> patch machineconfig --patch @scripts/talos/userns-patch.yaml --mode=no-reboot` rồi kiểm tra `talosctl -n <ip-worker> read /proc/sys/user/max_user_namespaces` (mong đợi `11255`). Distro khác: `sysctl -w user.max_user_namespaces=11255` và lưu vào `/etc/sysctl.d/`.
+- **Đánh đổi:** bật user namespace làm tăng bề mặt tấn công của kernel — xem [10 — Bảo mật](10-bao-mat.md).
+- **Phòng ngừa:** setup kiểm tra sysctl này trên mọi node trước khi cài (bỏ qua: `SKIP_USERNS_CHECK=true`); verify tự chỉ ra nguyên nhân khi thấy `GoldenActorCrashed`.
 
 ### Dữ liệu `/var/lib/ate` còn lại trên node sau khi gỡ (✅ lab 10)
+
 - **Nguyên nhân:** atelet ghi cache image/asset gVisor và snapshot cục bộ qua hostPath; Helm không xoá (~480 MB/node).
-- **Cách sửa:** `PURGE_NODE_DATA=true ./scripts/kagent-cleanup.sh -y` (pod privileged tạm, chỉ mount `/var/lib/ate`).
-  Mặc định giữ lại để lần cài sau nhanh hơn.
+- **Cách sửa:** `PURGE_NODE_DATA=true ./scripts/kagent-cleanup.sh -y` (pod privileged tạm, chỉ mount `/var/lib/ate`). Mặc định giữ lại để lần cài sau nhanh hơn.
 
 ## Agent / Model
 
 ### Agent `ResolvedRefs=False … resolve ModelConfig "kagent/<tên>": not found` (✅ lab 11, 2026-11-29)
-- **Nguyên nhân:** Agent/AgentTemplate được apply trước ModelConfig mà nó tham chiếu (ví dụ chạy `02-agents.yaml`
-  của lab 11 mà chưa chạy `01-modelconfig-viet-tay.yaml`); `Compatible`, `Ready` bị chặn theo.
-- **Cách sửa:** apply ModelConfig còn thiếu — **không cần tạo lại Agent**: controller tự reconcile, Agent `Ready=True`
-  sau ~5 s (đã thử). Secret thiếu thì báo tương tự với `secret <tên> not found`.
+
+- **Nguyên nhân:** Agent/AgentTemplate được apply trước ModelConfig mà nó tham chiếu (ví dụ chạy `02-agents.yaml` của lab 11 mà chưa chạy `01-modelconfig-viet-tay.yaml`); `Compatible`, `Ready` bị chặn theo.
+- **Cách sửa:** apply ModelConfig còn thiếu — **không cần tạo lại Agent**: controller tự reconcile, Agent `Ready=True` sau ~5 s (đã thử). Secret thiếu thì báo tương tự với `secret <tên> not found`.
 
 ### Agent `Compatible=False`, reason `UnsupportedConfiguration` (✅ lab 11)
-- **Triệu chứng:** `Codex does not support ModelConfig provider "Gemini"`, `Claude does not support…`, hoặc
-  `Codex OpenAI requires openAI.apiFormat responses`.
+
+- **Triệu chứng:** `Codex does not support ModelConfig provider "Gemini"`, `Claude does not support…`, hoặc `Codex OpenAI requires openAI.apiFormat responses`.
 - **Nguyên nhân:** ModelConfig dùng provider mà harness không hỗ trợ (Gemini chỉ chạy trên `kagent`/`byo`).
 - **Cách sửa:** đổi sang Harness `kagent-default` — bảng ở `agents/agent-harness#model-provider-support`
 
 ### Agent trả lời `Error 404 … models/gemini-2.5-flash is no longer available to new users` (✅ lab 10)
-- **Nguyên nhân:** Google ngừng cấp `gemini-2.5-flash` cho project mới (11/2026); model vẫn hiện trong danh sách
-  `models` nhưng `generateContent` trả 404. Lỗi đến từ provider — chứng tỏ egress + chèn key đã chạy đúng.
-- **Cách sửa:** dùng model còn cấp, ví dụ `gemini-3.5-flash-lite` (mặc định của chart 1.0.1, là mặc định mới của
-  script) hoặc `gemini-3.8-flash`: `GEMINI_MODEL=... ./scripts/kagent-setup.sh`, rồi tạo Session mới
-  (Session cũ ghim revision cũ).
 
-### Lượt hỏi thất bại ngay: `Error 503 … currently experiencing high demand` (✅ lab 11)
-- **Nguyên nhân:** provider quá tải tạm thời (gặp với `gemini-3.8-flash`); runtime **không tự retry** — task `FAILED` ngay.
-- **Cách sửa:** gửi lại từ client (CLI/A2A); hoặc dùng model ít tải hơn (`gemini-3.5-flash-lite`). Với lịch chạy tự
-  động (scheduled runs) cần tính tới việc một lần lỗi tạm thời là mất lượt chạy.
+- **Nguyên nhân:** Google ngừng cấp `gemini-2.5-flash` cho project mới (11/2026); model vẫn hiện trong danh sách `models` nhưng `generateContent` trả 404. Lỗi đến từ provider — chứng tỏ egress + chèn key đã chạy đúng.
+- **Cách sửa:** dùng model còn cấp, ví dụ `gemini-3.5-flash-lite` (mặc định của chart 1.0.1, là mặc định mới của script) hoặc `gemini-3.5-flash`: `GEMINI_MODEL=... ./scripts/kagent-setup.sh`, rồi tạo Session mới (Session cũ ghim revision cũ).
+
+### Lượt hỏi thất bại: `Error 503 … currently experiencing high demand` hoặc CLI treo 5 phút rồi `context deadline exceeded` (✅ lab 11)
+
+- **Nguyên nhân:** provider quá tải (gặp gần như mọi lần với `gemini-3.8-flash` trong 26–29/11/2026: gọi thẳng API cũng 3/3 lần quá 40 s; `gemini-3.7-flash` tương tự); runtime **không tự retry** — task `FAILED`, hoặc CLI hết `--timeout` mặc định 5 phút.
+- **Cách sửa:** gửi lại từ client (CLI/A2A); hoặc dùng model ít tải hơn — `gemini-3.5-flash-lite` ổn định nhất trong 26–30/11; `gemini-3.5-flash` cũng có lúc quá tải (30/11: gọi thẳng 503, qua kagent một request bị giữ 86–144 s rồi mới trả lời). Log egress xác nhận runtime `kagent` chỉ gửi **một** request mỗi lượt; harness `codex` thì tự thử lại (6 request cho một lượt lỗi). Với lịch chạy tự động (scheduled runs) cần tính tới việc một lần lỗi tạm thời là mất lượt chạy.
 
 ### Agent `Ready=True` nhưng mọi lượt hỏi lỗi `404 … models/<tên> is not found` (✅ lab 11)
+
 - **Nguyên nhân:** kagent không kiểm tra tên model trong ModelConfig — lỗi chỉ lộ ra khi gọi provider.
 - **Cách sửa:** sửa `spec.model` (xem danh sách: `GET https://generativelanguage.googleapis.com/v1beta/models`), tạo Session mới.
 
 ### ModelProviderConfig không có condition, `MODELS` trống (✅ lab 11)
+
 - **Nguyên nhân:** kagent 1.0.1 **chưa có phần xử lý** ModelProviderConfig (CRD có, reconciler chưa) — PR #3752 đang mở.
 - **Cách sửa:** chưa có; tạo ModelConfig bằng tay. Đánh giá lại khi lên bản có #3752.
 
 ### Agent harness `codex` lỗi `unexpected status 404 Not Found … /responses` (✅ lab 11)
-- **Nguyên nhân:** codex chỉ nói Responses API (`openAI.apiFormat: responses`); endpoint tương thích OpenAI của
-  Gemini không có `/responses`.
-- **Cách sửa:** dùng provider có Responses API (OpenAI, Azure…) hoặc gateway dịch được; harness `kagent` thì dùng
-  `/chat/completions` bình thường.
+
+- **Nguyên nhân:** codex chỉ nói Responses API (`openAI.apiFormat: responses`); endpoint tương thích OpenAI của Gemini không có `/responses`.
+- **Cách sửa:** dùng provider có Responses API (OpenAI, Azure…) hoặc gateway dịch được; harness `kagent` thì dùng `/chat/completions` bình thường.
 
 ### `kagent agent session delete --force` lỗi `session has an active checkpoint or idle lifecycle operation` (✅ lab 11, 2026-11-29)
-- **Triệu chứng:** `Error: delete Session: work is active or pending; stop active turns or use --force … resource
-  conflict` — dù đã có `--force`; Session còn nằm lại `READY` trong `kagent agent session list`.
-- **Nguyên nhân:** ngay sau một lượt, Session đang chạy thao tác vòng đời (suspend/checkpoint của Actor); xoá xung
-  đột với thao tác đó. Thông báo lỗi gợi ý `--force` là gây hiểu nhầm.
+
+- **Triệu chứng:** `Error: delete Session: work is active or pending; stop active turns or use --force … resource conflict` — dù đã có `--force`; Session còn nằm lại `READY` trong `kagent agent session list`.
+- **Nguyên nhân:** ngay sau một lượt, Session đang chạy thao tác vòng đời (suspend/checkpoint của Actor); xoá xung đột với thao tác đó. Thông báo lỗi gợi ý `--force` là gây hiểu nhầm.
 - **Cách sửa:** đợi vài giây rồi xoá lại (lab 11 dùng hàm `del` thử 5 lần, cách 2 s; verify cũng thử lại).
 
-### Sửa AgentTemplate nhưng agent vẫn trả lời như cũ (📄)
-- **Nguyên nhân:** Session ghim revision lúc tạo
-- **Cách sửa:** tạo Session mới — `operations/debug#an-edit-to-an-agenttemplate-has-no-effect`
+### Agent `Compatible=False [ActorTemplateInvalid] runtime environment "SSL_CERT_FILE" conflicts with gateway trust` (✅ lab 12)
+
+- **Nguyên nhân:** Harness đặt trong `spec.env` một biến mà kagent dành cho trust bundle của egress gateway (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `SSL_CERT_DIR`, `AWS_CA_BUNDLE`…).
+- **Cách sửa:** bỏ biến đó khỏi Harness — `agents/agent-harness#environment-variables-on-an-actor`.
+
+### Agent `ResolvedRefs=False` với `resolve Harness "<ns>/<ten>": not found` hoặc `WorkerPool "<ns>/<ten>" not found` (✅ lab 12)
+
+- **Nguyên nhân:** `harnessRef` chỉ có `name`, luôn tìm trong namespace của Agent; Harness trỏ WorkerPool không tồn tại (reason `WorkerPoolNotFound`). Mỗi lần chỉ báo lỗi đầu tiên.
+- **Cách sửa:** tạo Harness trong cùng namespace với Agent; sửa `substrate.workerPoolRef`.
+
+### Agent `ResolvedRefs=False` khi dùng prompt từ ConfigMap hoặc Go template (✅ lab 13)
+
+- **Triệu chứng và nguyên nhân** (`ReferenceResolutionFailed`): `resolve systemPromptFrom: ConfigMap "…" does not contain key "…"` (sai key) · `ConfigMap "…" not found` (sai tên) · `error calling include: prompt template "<cm>/<key>" not found, available: [<cm>/<key> …]` (sai `include`, có liệt kê key có thật) · `parse system message template: … unclosed action` (sai cú pháp Go template).
+- **Cách sửa:** sửa theo message; ConfigMap phải cùng namespace và được khai trong `promptTemplate.dataSources` — `agents/system-prompts#troubleshooting`.
+
+### Sửa AgentTemplate nhưng agent vẫn trả lời như cũ (✅ lab 13)
+
+- **Nguyên nhân:** Session ghim revision lúc tạo — cả khi sửa AgentTemplate lẫn ConfigMap chứa prompt
+- **Cách sửa:** tạo Session mới (revision mới sẵn sàng sau 4–20 s) — `operations/debug#an-edit-to-an-agenttemplate-has-no-effect`
+
+### `kagent agent session create` báo `FailedPrecondition … Agent does not have a ready prepared revision` (✅ 2026-11-29)
+
+- **Nguyên nhân:** Agent chưa Ready (đang dựng golden snapshot, hoặc condition hỏng) — **hoặc không tồn tại**: gõ sai tên agent cũng nhận đúng câu này, không phải `NotFound`.
+- **Cách sửa:** `kubectl -n kagent get agents.api.kagent.dev` kiểm tra tên; agent có thật thì chờ `kubectl wait --for=condition=Ready`.
+
+### Lượt hỏi lỗi `Error 429 … Quota exceeded for metric: …generate_content_free_tier_requests, limit: 15` (✅ lab 20, 2026-11-30)
+
+- **Nguyên nhân:** key Gemini free tier giới hạn 15 request/phút cho mỗi model. Một lượt của agent có tool gọi model nhiều lần (mỗi vòng gọi tool là một request); khi tool lỗi mà agent tự thử lại liên tục thì một lượt đã đủ vượt quota. Runtime không retry → task `FAILED`.
+- **Cách sửa:** chờ hết cửa sổ một phút rồi gửi lại (các lab 2x/3x: hàm `ask` tự chờ 60 s, thử tối đa 4 lần); dặn agent trong system prompt "mỗi tool gọi một lần, lỗi thì báo rồi dừng"; dùng key trả phí cho tải thật.
+- **Quota theo ngày (✅ 30/11):** free tier còn giới hạn **500 request/ngày mỗi model** (`… requests per day limit exceeded … retry in 11h…`). Một ngày chạy nhiều vòng lab là hết. Mỗi model có quota riêng → đổi model mặc định: `GEMINI_MODEL=gemini-3.1-flash-lite ./scripts/kagent-setup.sh` (giữ biến này khi chạy lại setup), hoặc chờ reset, hoặc dùng key trả phí. Quota ngày reset lúc 0 giờ giờ Thái Bình Dương (15:00 giờ VN): thông báo `retry in 3h50m…` lúc 11:10 trỏ đúng mốc đó (lab 35, 30/11).
+- **Lượt hỏng vẫn để lại tin nhắn trong lịch sử (✅ lab 35, 30/11):** sau 9 lượt lỗi 429, lượt thành công đầu tiên trả lời **dồn** mọi tin nhắn chưa được trả lời (`OK 6` ×4, `OK tren node khac` ×4…). Gửi lại sau lỗi làm tin nhắn lặp trong Session — với tác vụ có tác dụng phụ, nên tạo Session mới (hàm `ask` của lab) thay vì gửi lại trong Session cũ (`noi`).
 
 ## MCP / Tools / Skills
 
-### Agent gắn skill nguồn `git`/`bucket.s3` không Ready, `GoldenActorCrashed` (📄)
-- **Nguyên nhân:** Actor dựng golden snapshot không có egress policy nên bị chặn tải nguồn (kagent#3435 chưa merge ở 1.0.1)
+### Agent trả lời bình thường nhưng không dùng được tool của một MCP server (✅ lab 21, 2026-11-30)
+
+- **Triệu chứng:** Agent `Ready`, không lỗi nào tới người gọi; model nói không có tool đó — ✅ lab 21: model còn **bịa** là đã gọi tool.
+- **Nguyên nhân:** mỗi lượt agent kết nối lại các MCP server; server không trả lời thì bị **bỏ qua** cho lượt đó. Log Worker có `failed to discover MCP tools; omitting toolset for this invocation` kèm lỗi (`no such host`, `connection refused`, timeout, `401`/`403`, `MCP token passthrough requires a caller bearer token`). Hay gặp: URL dùng tên Service ngắn (sandbox không phân giải được — phải `…svc.cluster.local`). ✅ lab 21: URL `lab21-mcp.lab21` → RemoteMCPServer vẫn `Accepted=True` (controller chạy trong pod nên phân giải được) nhưng worker báo `lookup lab21-mcp.lab21 … no such host` và bỏ toolset.
+- **Cách sửa:** `kubectl logs -n kagent -l ate.dev/worker-pool=kagent-default --tail=-1 | grep "omitting toolset"`; sửa `spec.url` hoặc credential; sửa RemoteMCPServer/AgentTemplate thì tạo Session mới — `operations/debug#missing-mcp-tools`, [lab 21](../labs/21-remote-mcp-server/) bước D.
+
+### Tên tool trong binding viết sai: Agent vẫn `Ready`, tool không bao giờ được gọi (✅ lab 21, 2026-11-30)
+
+- **Nguyên nhân:** kagent phân giải server nhưng không đối chiếu tên tool với `status.discoveredTools`. ✅ lab 21: `Ready=True`, không warning; tool sai tên lặng lẽ biến mất, agent chỉ còn tool built-in.
+- **Cách sửa:** chép tên từ `kubectl get remotemcpserver <ten> -o jsonpath='{.status.discoveredTools[*].name}'` — `examples/documentation-agent`, [lab 21](../labs/21-remote-mcp-server/) bước C.
+
+### Agent gắn skill nguồn `git`/`bucket.s3` không Ready, `GoldenActorCrashed` (✅ lab 23, 2026-11-30)
+
+- **Nguyên nhân:** Actor dựng golden snapshot không có egress policy nên bị chặn tải nguồn (kagent#3435 chưa merge ở 1.0.1; phía Substrate đã bật preview `GoldenEgressPolicy` trên homelab). ✅ lab 23: `fatal: unable to access 'https://github.com/…': Could not resolve host`.
 - **Cách sửa:** dùng nguồn `oci` pin digest — `_assets/snippets/artifact-sources.md`
+
+### Agent có skill/plugin kẹt `Ready=False [ActorTemplatePending]` (✅ lab 23, 2026-11-30)
+
+- **Nguyên nhân:** skill/plugin không tải được khi dựng golden snapshot; condition không nêu tên skill (✅ lab 23: digest sai thì lý do `could not pull image …@sha256:0000…` nằm ngay trong message của `Ready`; plugin Claude-format và >10.000 entry thì phải đọc log). Log Worker có `materialize …`: `401 Unauthorized` (registry cần credential), `x509` (TLS), `SKILL.md is required`, `symlink … escapes artifact root`, `artifact contains more than 10000 filesystem entries`, `plugin is Claude-format; …`.
+- **Cách sửa:** `kubectl logs -n kagent -l ate.dev/worker-pool=kagent-default --tail=200 | grep -i materialize`; build image cho đúng kiến trúc node (`--platform`), registry public hoặc cấp credential cho Worker — `examples/skills#troubleshoot-a-skill-that-does-not-load`, [lab 23](../labs/23-skills-plugins/) bước F.
+
+### Lượt hỏi dừng ở `Input required to continue this Session.` (✅ lab 24, 2026-11-30)
+
+- **Nguyên nhân:** agent dừng chờ duyệt tool (`requireApproval`) hoặc hỏi lại (`ask_user`), mà client không bật extension HITL (CLI không hỗ trợ) → không có `id` để trả lời, task kẹt `INPUT_REQUIRED`.
+- **Cách sửa:** gửi lại lượt đó từ client có header `A2A-Extensions: https://kagent.dev/extensions/hitl/v1` (grpcurl, UI); agent chạy tự động thì `disableAskUser` — `agents/human-in-the-loop#client-support`, [lab 24](../labs/24-human-in-the-loop/). ✅ lab 24: CLI in câu pause (câu mặc định của ADK, khác docs) rồi `Input required…`, task `INPUT_REQUIRED`; grpcurl có header duyệt/từ chối được.
+
+### Task lỗi `output_validation_failed: …` (✅ lab 25, 2026-11-30)
+
+- **Nguyên nhân:** agent có `outputSchema` trả lời không khớp schema (`does not conform`), không phải JSON, dừng sớm, không có kết quả, hoặc đã chuyển lượt cho subagent (`root agent produced no result artifact`). Không có fallback về text.
+- **Cách sửa:** prompt mô tả đúng JSON cần trả; không gắn subagent nhận hội thoại cho agent có schema — `agents/structured-output#answers-that-fail-validation`, [lab 25](../labs/25-structured-output/). ✅ lab 25: `root agent output does not conform to its schema`; với Gemini câu trả lời sai schema vẫn vào lịch sử Session (qua tool `set_model_response`) dù task lỗi.
+
+### Tool `shell` của kagent-tool-server trả kết quả vô nghĩa khi lệnh có `|` (✅ lab 20, 2026-11-30)
+
+- **Nguyên nhân:** image `kagent-tools` là distroless — có `kubectl`, không có `sh`, `wc`, `ls`; tool `shell` chạy thẳng chương trình, không qua shell, nên pipe/redirect không có tác dụng (`kubectl get secrets -A --no-headers | wc -l` → agent trả `0`).
+- **Cách sửa:** gọi một lệnh `kubectl` đơn, không pipe; xử lý output ở phía model. Lưu ý thêm: agent có cả built-in `bash` (trong sandbox, **không** có `kubectl`) lẫn `shell` (trên tool server, quyền cluster-admin mặc định) — model có thể chọn nhầm; nói rõ tên tool trong prompt.
+
+### Agent không gọi được tool MCP dù RemoteMCPServer `Accepted=True` và Agent `Ready=True` (✅ lab 21, 2026-11-30)
+
+- **Triệu chứng:** agent trả lời như đã dùng tool (có khi còn bịa), log worker: `failed to discover MCP tools; omitting toolset for this invocation` … `lookup <ten-ngan> … no such host`; hoặc tool vắng mặt hoàn toàn.
+- **Nguyên nhân:** (1) URL tên ngắn `svc.ns` — controller (pod) phân giải được nên `Accepted=True`, sandbox thì không; ví dụ `examples/documentation-agent` của docs dùng tên ngắn. (2) Tên tool trong binding viết sai — không condition nào báo.
+- **Cách sửa:** URL đầy đủ `…svc.cluster.local`; kiểm bằng cách hỏi agent liệt kê tên tool nó gọi được.
 
 ## Sandbox
 
 ### SandboxTemplate không bao giờ Ready (📄)
+
 - **Nguyên nhân:** chưa đặt `config.sandboxes.guestImage`
 - **Cách sửa:** đặt guest image pin digest **đúng release** — `sandboxes/templates`
 
+### SandboxTemplate `Ready=False [ActorTemplateRetrying]` (✅ lab 33, 2026-11-30)
+
+- **Triệu chứng:** message kiểu `golden build failed (GoldenActorCrashed), retry 1 at …`; thử lại sau 15 s, 1 phút, 4 phút, rồi mỗi 10 phút.
+- **Nguyên nhân:** Worker không kéo được image tools (sai digest, registry riêng), hoặc image không hợp yêu cầu (người dùng không ghi được `/data`).
+- **Cách sửa:** kiểm image và quyền kéo của node — `sandboxes/templates`, [lab 33](../labs/33-sandbox/) bước I. ✅ lab 33: digest giả → `golden build failed (GoldenActorCrashed): could not pull image docker.io/library/python@sha256:0000…`.
+
+### Lệnh trong Sandbox báo `Name or service not known` / `Could not resolve host` (✅ lab 34, 2026-11-30)
+
+- **Nguyên nhân:** Sandbox không có mạng ra ngoài; đích không được EgressPolicy nào cấp thì **không phân giải được tên** (lỗi DNS, không phải lỗi HTTP). Host redirect cũng cần được cấp. ✅ lab 34: `pip` báo `NameResolutionError` rồi `No matching distribution`; gắn policy xong thì `pip install` chạy được ngay trên Sandbox đang chạy.
+- **Cách sửa:** tạo EgressPolicy và thêm vào `spec.egressPolicyRefs` của SandboxTemplate (áp dụng ngay cho Sandbox đang chạy) — `sandboxes/about#network-access`, [lab 34](../labs/34-egress-policy/) bước C.
+
+### Lệnh trong Sandbox treo `DeadlineExceeded`, suspend/resume kẹt `Runtime operation is pending` sau khi một tiến trình vượt RAM (✅ lab 33, 2026-11-30)
+
+- **Triệu chứng:** tiến trình cấp phát quá `config.sandboxes.memory` (mặc định 1Gi) → `wait interrupted … rpc error` (`Unavailable`/ `DeadlineExceeded`); sau đó **mọi** lệnh mới của Sandbox treo 30 s rồi `DeadlineExceeded`, `kagent sandbox suspend/resume` báo `Runtime operation is pending; retry the lifecycle request`, upload lỗi `ingress failed` — `get` vẫn có thể hiện `READY`.
+- **Nguyên nhân:** vượt RAM làm hỏng cả Sandbox (Actor), không chỉ giết tiến trình như trên máy thường.
+- **Cách sửa:** xoá Sandbox đó, tạo cái mới; chạy việc nặng trong Sandbox riêng, giới hạn bộ nhớ ngay trong chương trình.
+
+### Sandbox kẹt `RUNTIME_STATE_CREATING` (`Runtime operation is pending`) (✅ lab 33, 2026-11-30)
+
+- **Nguyên nhân (đo):** Worker không còn chỗ. Mỗi Actor (Sandbox hay Session của agent) giữ 1 CPU / 1Gi; một Worker trên node ~2,95 CPU / 2,9 GB chỉ **chạy** được 2 Actor cùng lúc — tạo 4 Sandbox liên tiếp: 2 `READY`, 2 kẹt `CREATING` (`create` báo `Sandbox operation failed`). Actor suspend không chiếm chỗ. Sandbox do agent tạo trong một lượt hỏng (429/503) **không** bị xoá cùng Session, nên lượt thử lại thấy Worker đã đầy và agent báo không chạy được code.
+- **Cách sửa:** xoá Sandbox không dùng (`kagent sandbox list` / `delete`) trước khi thử lại; tăng số Worker (lab 35) hoặc giảm `config.sandboxes.cpu`/`memory`.
+
 ## Egress
 
+### Agent không tới được một đích (`blocked`), không có lỗi nào nói lý do (✅ lab 34, 2026-11-30)
+
+- **Nguyên nhân:** egress mặc định chặn; đích không nằm trong tập suy ra từ revision và không có EgressPolicy nào cấp.
+- **Docs nói:** request bị chặn có dòng `http.status=403`, `reason=Authorization` trong log `atenet-egress` (container `agentgateway`). **Thực tế (lab 34):** bản cài bật `--dns-egress-policy=enforce-in-atunnel` (args của `ate-controller`) → đích không được phép bị chặn ngay ở bước phân giải tên, request không tới gateway, **không có dòng log nào** (atelet/Worker cũng không ghi). Đích được phép thì gateway có hàng chục dòng về host đó.
+- **Cách sửa:** thấy `Name or service not known` / `NameResolutionError` trong Actor = đích chưa được cấp; kiểm `EgressPoliciesApplied` của Agent/SandboxTemplate và lấy AgentTemplate + EgressPolicy làm nguồn sự thật (policy của Actor không đọc được bằng `kubectl`). `503` từ gateway là lỗi cài đặt — `networking-and-egress#diagnose-a-denied-request`, [lab 34](../labs/34-egress-policy/) bước G.
+
+### `EgressPoliciesApplied=False` nhưng Agent vẫn `Ready` (✅ lab 34, 2026-11-30)
+
+- **Nguyên nhân:** `EgressPolicyNotFound` (policy không tồn tại/ở namespace khác), `InvalidEgressPolicy` (Secret/key thiếu, tên trong `egressPolicyRefs` sai định dạng — cả danh sách bị thu hồi), `EgressGrantConflict` (hai policy khác Secret/prefix cho cùng origin + header, hoặc vượt 256 rule).
+- **Cách sửa:** sửa theo message của condition; condition này độc lập với `Ready` — `agents/egress-policies#troubleshoot-a-grant`.
+
+### Credential không được chèn (đích nhận placeholder hoặc không có header) (✅ lab 34, 2026-11-30)
+
+- **Nguyên nhân:** gateway chỉ **thay** header client đã gửi, không thêm header thiếu; chỉ thay trên kết nối nó chấm dứt TLS và khi có credential provider. Client cũng phải tin CA của gateway (biến môi trường CA mà mọi Actor được cấp).
+- **Cách sửa:** gửi header với giá trị giữ chỗ (`kagent-credential-injected`) — `agents/egress-policies#inject-a-credential`. ✅ lab 34: có header giữ chỗ → đích nhận `Bearer <Secret>`; không gửi header → đích không nhận gì.
+
 ## Substrate
+
+### Lượt hỏi lỗi `input was not accepted; retry after the session becomes available` (hoặc `actor "…" request timed out`) (✅ lab 35, 2026-11-30)
+
+- **Nguyên nhân:** WorkerPool không còn Worker nhận Actor (hết slot, scale về 0, Worker đang khởi động). ✅ lab 35: pool 0 Worker → lượt chờ 60 s rồi `Error: invoke Session: input was not accepted; retry after the session becomes available` (docs tả câu `request timed out`). Không có log nào nói tới capacity (`no_capacity` chỉ là metric); lượt bị từ chối, không xếp hàng.
+- **Cách sửa:** tăng `replicas` của WorkerPool (`kubectl scale workerpool …`), theo dõi `ate_workerpool_workers{state="at_capacity"}` — `operations/tune-agent-substrate#recognize-an-undersized-pool`, [lab 35](../labs/35-workerpool-sandbox-class/) bước D.
+
+### Tạo schedule nhưng không có execution nào, `nextExecutionTime` trống (✅ lab 28, 2026-11-30)
+
+- **Nguyên nhân:** `request_id` đã dùng cho một schedule trước đó (kể cả schedule **đã xoá**): `CreateScheduledRun` idempotent theo `request_id`, trả lại schedule cũ (đã xoá mềm, `next: null`) thay vì tạo mới; `TriggerScheduledRun` cũng trả lại execution cũ.
+- **Cách sửa:** mỗi schedule một `request_id` mới (lab 28 gắn hậu tố giờ chạy); kiểm `deletedAt` bằng `GetScheduledRun` — [lab 28](../labs/28-scheduled-runs/) (vòng 2).
+
+### Actor `ACTOR_STATE_CRASHED`, Session không trả lời nữa (✅ lab 28, 2026-11-30)
+
+- **Nguyên nhân:** node/Worker mất khi Actor đang chạy lượt (node auto-upgrade, spot bị thu hồi, scale-down pool, xoá pod cưỡng bức). kagent không tự hồi phục.
+- **Cách sửa:** `grpcurl -plaintext -d '{"sessionId":"<id>"}' localhost:8083 kagent.api.v1.SessionService/RevertSession` (khôi phục snapshot bền gần nhất); báo `FAILED_PRECONDITION` thì tạo Session mới — `operations/operational-considerations#node-operations`, [lab 28](../labs/28-scheduled-runs/) bước H. ✅ lab 28: xoá cưỡng bức pod Worker giữa execution → Actor `CRASHED`, execution kẹt `RUNNING` quá hạn; `RevertSession` → Session `READY`, Actor chạy lại.
+
+### WorkerPool `RESOLVED=False` / Worker không lên khi đổi sandbox class (✅ lab 35, 2026-11-30)
+
+- **Nguyên nhân:** class của pool, image Worker và SandboxConfig không khớp: thiếu SandboxConfig (`SandboxConfigNotFound`, `DefaultConfigNotFound`), image build cho class khác (Worker không bao giờ đăng ký), hoặc ActorTemplate khác class (`unsupported sandbox class`, `WorkerPoolNotFound`).
+- **Cách sửa:** đặt cùng class ở cả ba chỗ; `microvm` cần `ate-setup deploy sandboxconfig --sandbox-classes=microvm` — snapshot không chuyển được giữa các class — `operations/tune-agent-substrate#diagnose-a-class-mismatch`, [lab 35](../labs/35-workerpool-sandbox-class/) bước E. ✅ lab 35: pool `microvm` không có SandboxConfig → `Resolved=False [DefaultConfigNotFound]`; đặt `configRef` tới tên không tồn tại → `[SandboxConfigNotFound]`; pool không tạo pod nào.
+
+### Agent BYO `Ready` nhưng lượt hỏi lỗi `input was not accepted` (docs: `Connect: tunnel failed`) (✅ lab 32, 2026-11-30)
+
+- **Nguyên nhân:** image phục vụ A2A gRPC ở cổng khác 80 (hoặc chỉ JSON-RPC); probe `/readyz` ở 8081 vẫn trả lời nên Agent vẫn Ready. ✅ lab 32: lượt hỏi lỗi sau 30 s với `input was not accepted; retry after the session becomes available` — không nhắc cổng; cùng câu này cũng gặp khi pool không còn Worker (lab 35), nên phải xem cả cấu hình image lẫn WorkerPool.
+- **Cách sửa:** phục vụ `lf.a2a.v1.A2AService` qua gRPC ở `127.0.0.1:80` (helper Go: `Port: cmp.Or(runtime.Port, "80")`) — `agents/bring-your-own-agent#the-a2a-contract`, [lab 32](../labs/32-byo-agent/) bước F.
