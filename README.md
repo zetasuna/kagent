@@ -4,7 +4,7 @@ Repo cá nhân để **tìm hiểu [kagent](https://kagent.dev)**, framework ch�
 
 > **Nguyên tắc**
 > - [`upstream/`](upstream/) — nguồn gốc cố định của phiên bản đang học (CRD, values, release notes, mục lục docs).
-> - [`docs/`](docs/) — *"nó là gì, hoạt động ra sao"*.
+> - [`docs/`](docs/) — *"nó là gì, hoạt động ra sao"*, viết cho cả người chưa biết gì: bắt đầu ở [`docs/nhap-mon/`](docs/nhap-mon/).
 > - [`labs/`](labs/) — *"làm thử thì thế nào"*: YAML chạy được + evidence.
 > - [`danh-gia/`](danh-gia/) — *"có nên dùng không, khi nào"*: tiêu chí, ma trận tính năng, use case, kết luận.
 > - Mọi nhận định gắn mức bằng chứng: ✅ kiểm chứng · 📄 theo tài liệu · ❓ giả thuyết · ❌ trái tài liệu ([`danh-gia/tieu-chi.md`](danh-gia/tieu-chi.md)).
@@ -92,7 +92,11 @@ kagent/
 │   ├── values/               # Helm values tĩnh (thay cho heredoc)
 │   ├── talos/                # Patch machine config Talos (bật user namespace cho gVisor)
 │   └── sql/                  # SQL dùng khi cài
-├── docs/                     # 13 chương 00–12 đọc theo thứ tự + troubleshooting + glossary
+├── docs/
+│   ├── nhap-mon/             # 5 bài nhập môn cho người chưa biết gì: container, Kubernetes, AI agent, mạng và bảo mật, lưu trữ
+│   ├── 00-…12-…              # 13 chương đọc theo thứ tự; mỗi mục "Nói đơn giản" trước, "Cụ thể hơn" sau
+│   ├── glossary.md           # Từ điển: hình dung đời thường + nghĩa kỹ thuật + chỗ đọc
+│   └── troubleshooting.md    # Lỗi → nguyên nhân → cách sửa
 ├── labs/                     # Lab, đánh số theo nhóm 1x–5x
 │   ├── _template/            # Khung chuẩn: README + manifests/ + evidence/
 │   └── NN-ten-lab/
@@ -124,12 +128,14 @@ kagent/
 - Xong một lab thì cập nhật theo thứ tự: README của lab → dòng trong ma trận → use case liên quan → `docs/`.
 - Kiểm hướng dẫn bằng `./scripts/lab-check.py <số lab>` tới khi một vòng không phải sửa gì; mọi lỗi gặp khi chạy và cách sửa ghi vào mục **Lỗi gặp khi chạy và cách sửa** của README lab, log vòng chạy lưu trong `evidence/`.
 - Tài liệu `docs/` tự đứng được: giải thích cơ chế, sơ đồ mermaid kèm các bước bằng chữ, ví dụ YAML đã qua `kubectl apply --dry-run=server`; docs chính thức chỉ để kiểm chứng — dòng **Kiểm chứng** cuối mỗi mục trỏ tới bản offline trong `upstream/1.0.1/docs/` (không commit; tạo lại bằng `./scripts/snapshot-upstream.sh`).
+- Tài liệu viết cho người mới: mỗi mục mở bằng **"Nói đơn giản"** dùng một bộ hình ảnh chung (bảng ở [`docs/00`](docs/00-tong-quan.md#mo-hinh) mục 3: cluster = khu công nghiệp, Actor = phòng riêng có khoá…), rồi tới phần kỹ thuật; **thuật ngữ luôn giữ nguyên tiếng Anh** (Sandbox, Actor, Worker, Session, revision, snapshot…) — hình ảnh chỉ để giải thích, đặt ngay cạnh thuật ngữ; thuật ngữ được giải thích ở lần đầu xuất hiện, kèm link tới bài nhập môn; dấu bằng chứng gom ở dòng **Bằng chứng** cuối mục.
 - Markdown không ngắt dòng cứng: mỗi đoạn, mỗi gạch đầu dòng nằm trên một dòng. Kiểm link bằng `python3 -I scripts/kiem-link.py`.
 
 ---
 
 ## 4. Lộ trình học
 
+0. **Nhập môn (nếu chưa biết gì)** — [`docs/nhap-mon/`](docs/nhap-mon/) 01 → 05: [container](docs/nhap-mon/01-may-tinh-va-container.md), [Kubernetes](docs/nhap-mon/02-kubernetes-tu-so-0.md), [AI agent](docs/nhap-mon/03-ai-agent-tu-so-0.md), [mạng và bảo mật](docs/nhap-mon/04-mang-va-bao-mat-can-ban.md), [lưu trữ](docs/nhap-mon/05-luu-tru-can-ban.md)
 1. **Hiểu lõi** — đọc [`docs/00`](docs/00-tong-quan.md) → [`01`](docs/01-khai-niem-cot-loi.md) → [`02`](docs/02-kien-truc.md) → [`07`](docs/07-runtime.md); lướt [ma trận tính năng](danh-gia/ma-tran-tinh-nang.md)
 2. **Cài đặt** — [`docs/03`](docs/03-cai-dat.md), lab 10
 3. **Agent cơ bản** — [`docs/04`](docs/04-model-va-provider.md), lab 11 → 14
@@ -138,7 +144,7 @@ kagent/
 6. **Giao diện** — [`docs/12`](docs/12-api-va-giao-dien.md), lab 40 → 44
 7. **Bảo mật & vận hành** — [`docs/10`](docs/10-bao-mat.md), [`11`](docs/11-van-hanh.md), lab 50 → 54
 8. **Tổng hợp** — chốt [use case](danh-gia/use-cases/) → [so sánh](danh-gia/so-sanh-giai-phap.md) → [kết luận](danh-gia/ket-luan.md)
-9. **Xuyên suốt** — [`troubleshooting`](docs/troubleshooting.md), [`glossary`](docs/glossary.md)
+9. **Xuyên suốt** — [`troubleshooting`](docs/troubleshooting.md), [từ điển](docs/glossary.md)
 
 **Lộ trình rút gọn — chỉ để nắm khái niệm cốt lõi** (Harness, AgentTemplate, Agent, Session, Actor): lab 10 → 11 → 12 → 13 → 14 → 30 là đủ năm khái niệm và đường đi Agent → revision → ActorTemplate → Session → Actor; thêm 21 → 22 → 34 cho tool binding, subagent và mô hình cô lập (egress). Các lab còn lại là tính năng xây trên nền đó.
 
@@ -152,7 +158,12 @@ Trạng thái: ⬜ chưa làm · 📝 có hướng dẫn chạy từng bước, 
 
 | #  | Tài liệu | Nội dung | TT |
 |----|---|---|:---:|
-| 00 | [Tổng quan](docs/00-tong-quan.md) | kagent là gì, khác gì 0.x, bản đồ tài liệu, đánh giá sau 25 lab | ✅ |
+| N1 | [Nhập môn 1 — Máy chủ và container](docs/nhap-mon/01-may-tinh-va-container.md) | chương trình, image, container, registry, digest, sandbox | ✅ |
+| N2 | [Nhập môn 2 — Kubernetes từ số 0](docs/nhap-mon/02-kubernetes-tu-so-0.md) | cluster, Pod, Deployment, Service, YAML, controller, CRD, Helm, RBAC | ✅ |
+| N3 | [Nhập môn 3 — AI agent từ số 0](docs/nhap-mon/03-ai-agent-tu-so-0.md) | model, prompt, token, quota, tool, MCP, A2A, prompt injection | ✅ |
+| N4 | [Nhập môn 4 — Mạng và bảo mật](docs/nhap-mon/04-mang-va-bao-mat-can-ban.md) | DNS, HTTP, gRPC, TLS, chứng chỉ, egress, xác thực, token | ✅ |
+| N5 | [Nhập môn 5 — Lưu trữ](docs/nhap-mon/05-luu-tru-can-ban.md) | volume, PVC, PostgreSQL, kho S3, snapshot | ✅ |
+| 00 | [Tổng quan](docs/00-tong-quan.md) | kagent là gì, bảng hình ảnh dùng xuyên suốt, bản đồ tài liệu, đánh giá sau 25 lab | ✅ |
 | 01 | [Khái niệm cốt lõi](docs/01-khai-niem-cot-loi.md) | Harness, AgentTemplate, Agent, revision, Session, Actor | ✅ |
 | 02 | [Kiến trúc](docs/02-kien-truc.md) | thành phần kagent + Substrate, đường đi một tin nhắn, mạng, lưu trữ | ✅ |
 | 03 | [Cài đặt](docs/03-cai-dat.md) | script Helm và `kagent install`, kiểm tra, gỡ, các bẫy | ✅ |
@@ -165,8 +176,8 @@ Trạng thái: ⬜ chưa làm · 📝 có hướng dẫn chạy từng bước, 
 | 10 | [Bảo mật](docs/10-bao-mat.md) | mô hình mối đe doạ, hai mặt phẳng phân quyền, cô lập, checklist cứng hoá | 🔄 (chờ lab 50, 51) |
 | 11 | [Vận hành](docs/11-van-hanh.md) | nâng cấp, DB/HA, snapshot, hết hạn Session, đổi cấu hình, debug | 🔄 (chờ lab 53, 54) |
 | 12 | [API và giao diện](docs/12-api-va-giao-dien.md) | tra cứu CRD, đối tượng tạo qua API, CLI/UI/gRPC/A2A/MCP | 🔄 (chờ lab 4x) |
-| —  | [Troubleshooting](docs/troubleshooting.md)            | Lỗi → nguyên nhân → cách sửa (45 mục, 43 ✅)            | 🔄 |
-| —  | [Glossary](docs/glossary.md)                          | 44 thuật ngữ, theo glossary upstream                    | ✅ |
+| —  | [Troubleshooting](docs/troubleshooting.md)            | Lỗi → nguyên nhân → cách sửa (45 mục, 43 ✅), mỗi mục mở bằng câu "Nghĩa là gì" | 🔄 |
+| —  | [Từ điển](docs/glossary.md)                           | 49 mục từ nền + 42 mục của kagent (theo glossary upstream), mỗi mục có hình dung đời thường | ✅ |
 
 ### Đánh giá (`danh-gia/`)
 

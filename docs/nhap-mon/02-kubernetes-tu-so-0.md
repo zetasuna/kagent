@@ -10,7 +10,7 @@
 4. Đọc được một file YAML và chạy vài lệnh `kubectl` cơ bản.
 5. CRD, Helm, RBAC, PodSecurity là gì — và vì sao kagent cần chúng.
 
-**Cần biết trước:** biết dùng máy tính và gõ lệnh trong terminal (cửa sổ dòng lệnh). Thế là đủ.
+**Cần biết trước:** [nhập môn 1](01-may-tinh-va-container.md) (image, container), và biết gõ lệnh trong terminal (cửa sổ dòng lệnh).
 
 ---
 
@@ -39,12 +39,12 @@ flowchart LR
 
 ### Ôn nhanh: container là gì
 
-Kubernetes không chạy chương trình "trần" mà chạy **container**. Hình dung thế này:
+Kubernetes không chạy chương trình "trần" mà chạy **container**. Nhắc lại hình ảnh ở [nhập môn 1](01-may-tinh-va-container.md):
 
-- **Image** (ảnh đóng gói) giống một **hộp cơm đóng sẵn**: bên trong có đủ chương trình và mọi thứ nó cần (thư viện, cấu hình mặc định). Hộp được cất trên một "kho" gọi là **registry** (ví dụ `ghcr.io`, `docker.io`).
-- **Container** là khi hộp cơm được **mở ra và dùng**: chương trình trong image đang chạy, tách biệt với các container khác trên cùng máy.
+- **Image** là **thùng hàng đóng gói sẵn** một cỗ máy cùng mọi phụ tùng (chương trình, thư viện, cấu hình mặc định). Thùng được cất trong **registry** — kho hàng như `ghcr.io`, `docker.io`.
+- **Container** là **cỗ máy được lắp ra từ thùng đó và đang chạy**, tách biệt với các container khác trên cùng máy (nhưng dùng chung **kernel** — phần lõi hệ điều hành — của máy).
 
-Nhờ đóng gói như vậy, cùng một image chạy giống hệt nhau trên máy bạn, máy chủ hay cluster. Bài nhập môn 1 (máy tính và container) nói kỹ hơn.
+Nhờ đóng gói như vậy, cùng một image chạy giống hệt nhau trên máy bạn, máy chủ hay cluster.
 
 ---
 
@@ -146,11 +146,11 @@ kagent-ui-5999c9c797-v86kw           1/1     Running   0          13h
 
 ## 4. Ý tưởng quan trọng nhất: trạng thái mong muốn và controller
 
-> **Nói đơn giản.** Với Kubernetes, bạn **không** ra lệnh từng bước ("bật máy A, rồi chạy B"). Bạn điền **phiếu yêu cầu** mô tả kết quả muốn có ("luôn có 3 phòng máy chạy chương trình X"). Sau đó **quản đốc** đi tuần liên tục: thấy thực tế khác phiếu là sửa ngay — thiếu phòng thì mở thêm, thừa thì đóng bớt, phòng hỏng thì thay. Bạn chỉ lo phiếu, quản đốc lo thực tế.
+> **Nói đơn giản.** Với Kubernetes, bạn **không** ra lệnh từng bước ("bật máy A, rồi chạy B"). Bạn viết một **manifest** (hình dung: phiếu yêu cầu) mô tả kết quả muốn có ("luôn có 3 Pod chạy chương trình X"). Sau đó **controller** (hình dung: quản đốc đi tuần) liên tục so sánh: thấy thực tế khác manifest là sửa ngay — thiếu Pod thì tạo thêm, thừa thì xoá bớt, Pod hỏng thì thay. Bạn chỉ lo manifest, controller lo thực tế.
 
 ```mermaid
 flowchart LR
-    W["Phiếu yêu cầu<br>(trạng thái mong muốn)<br>replicas: 3"] --> C{"Controller so sánh<br>mong muốn và thực tế"}
+    W["Manifest (YAML)<br>trạng thái mong muốn<br>replicas: 3"] --> C{"Controller so sánh<br>mong muốn và thực tế"}
     R["Thực tế<br>đang có 2 Pod chạy"] --> C
     C -->|"thiếu 1"| A["tạo thêm 1 Pod"]
     A --> R
@@ -160,7 +160,7 @@ flowchart LR
 
 Vòng lặp "so sánh → sửa → so sánh lại" này gọi là **reconcile** (đối chiếu), và chương trình làm việc đó gọi là **controller** (bộ điều khiển). Kubernetes có sẵn rất nhiều controller, mỗi cái trông coi một loại tài nguyên.
 
-Điều gì xảy ra khi bạn gửi một phiếu yêu cầu:
+Điều gì xảy ra khi bạn apply một manifest:
 
 ```mermaid
 sequenceDiagram
@@ -172,36 +172,36 @@ sequenceDiagram
     participant S as Scheduler
     participant K as kubelet trên node worker
     B->>A: kubectl apply -f deployment.yaml
-    A->>E: ghi phiếu: Deployment xin-chao, replicas 3
-    D->>A: thấy phiếu mới, đang có 0 Pod
+    A->>E: ghi resource: Deployment xin-chao, replicas 3
+    D->>A: thấy resource mới, đang có 0 Pod
     D->>A: tạo 3 Pod
     S->>A: chọn node cho từng Pod
     K->>K: tải image, chạy container
     K->>A: báo Pod Running
 ```
 
-1. `kubectl apply` gửi phiếu tới **API server**; phiếu được ghi vào **etcd**.
-2. **Controller** của Deployment thấy phiếu mới, so với thực tế (0 Pod) và tạo 3 Pod.
+1. `kubectl apply` gửi manifest tới **API server**; resource được ghi vào **etcd**.
+2. **Controller** của Deployment thấy resource mới, so với thực tế (0 Pod) và tạo 3 Pod.
 3. **Scheduler** chọn node cho từng Pod.
 4. **kubelet** trên node đó tải image từ registry và chạy container, rồi báo lại trạng thái.
 5. Một Pod chết sau đó? Controller thấy chỉ còn 2, tạo Pod thứ ba mới — không cần ai can thiệp.
 
-Đây cũng chính là cách **kagent** hoạt động: bạn viết phiếu "tôi muốn có agent này", controller của kagent lo phần còn lại (chương 01).
+Đây cũng chính là cách **kagent** hoạt động: bạn viết manifest "tôi muốn có agent này", controller của kagent lo phần còn lại (chương 01).
 
 ---
 
 <a id="yaml"></a>
 
-## 5. Đọc một phiếu yêu cầu (file YAML)
+## 5. Đọc một manifest (file YAML)
 
-> **Nói đơn giản.** YAML là một định dạng văn bản dễ đọc: mỗi dòng là `tên: giá trị`, thụt lề bằng dấu cách để thể hiện "cái này nằm trong cái kia". Mọi phiếu yêu cầu gửi Kubernetes đều có cùng bốn phần: **loại phiếu**, **tên**, **nội dung yêu cầu** và (do Kubernetes tự ghi) **tình trạng thực tế**.
+> **Nói đơn giản.** YAML là một định dạng văn bản dễ đọc: mỗi dòng là `tên: giá trị`, thụt lề bằng dấu cách để thể hiện "cái này nằm trong cái kia". Mọi manifest gửi Kubernetes đều có cùng bốn phần: **loại** (`kind`), **tên** (`metadata`), **nội dung yêu cầu** (`spec`) và (do Kubernetes tự ghi) **tình trạng thực tế** (`status`).
 
 ```yaml
-apiVersion: apps/v1          # phiên bản "mẫu phiếu" — Deployment thuộc nhóm apps, bản v1
-kind: Deployment             # loại phiếu: Deployment (đơn hàng giữ N Pod)
-metadata:                    # thông tin nhận dạng phiếu
+apiVersion: apps/v1          # nhóm và phiên bản API — Deployment thuộc nhóm apps, bản v1
+kind: Deployment             # loại resource: Deployment (giữ N Pod)
+metadata:                    # thông tin nhận dạng resource
   name: xin-chao             # tên, duy nhất trong namespace
-  namespace: default         # phân khu chứa phiếu này
+  namespace: default         # namespace chứa resource này
   labels:
     app: xin-chao            # nhãn — như dán sticker để tìm và nhóm tài nguyên
 spec:                        # NỘI DUNG YÊU CẦU (trạng thái mong muốn)
@@ -221,7 +221,7 @@ spec:                        # NỘI DUNG YÊU CẦU (trạng thái mong muốn)
             - containerPort: 80                      # chương trình nghe ở cổng 80
 ```
 
-- `apiVersion` + `kind` cho biết đây là **mẫu phiếu nào**. Kagent thêm các mẫu phiếu mới như `kind: Agent` với `apiVersion: api.kagent.dev/v1alpha3` — đọc theo đúng cách trên (mục 9).
+- `apiVersion` + `kind` cho biết đây là **loại resource nào**. kagent thêm các loại resource mới (CRD) như `kind: Agent` với `apiVersion: api.kagent.dev/v1alpha3` — đọc theo đúng cách trên (mục 9).
 - `metadata` là phần nhận dạng: `name`, `namespace`, `labels`.
 - `spec` là **điều bạn muốn**. Sau khi gửi, Kubernetes ghi thêm phần `status` là **điều đang thật sự xảy ra** — bạn đọc `status` để biết tài nguyên khoẻ không.
 - Thụt lề rất quan trọng: lệch một dấu cách là YAML hiểu sai cấu trúc.
@@ -242,9 +242,9 @@ spec:                        # NỘI DUNG YÊU CẦU (trạng thái mong muốn)
 | `kubectl logs <tên-pod> -n kagent` | đọc log (nhật ký) chương trình trong Pod | không |
 | `kubectl get events -n kagent` | xem sự kiện: Pod được tạo, tải image lỗi, bị chặn… | không |
 | `kubectl explain agents.spec` | đọc giải thích từng field của một loại tài nguyên | không |
-| `kubectl apply -f file.yaml --dry-run=server` | gửi thử phiếu để API server kiểm, **không** tạo gì | không |
-| `kubectl apply -f file.yaml` | tạo hoặc cập nhật tài nguyên theo phiếu | **có** |
-| `kubectl delete -f file.yaml` | xoá tài nguyên trong phiếu | **có** |
+| `kubectl apply -f file.yaml --dry-run=server` | gửi thử manifest để API server kiểm, **không** tạo gì | không |
+| `kubectl apply -f file.yaml` | tạo hoặc cập nhật resource theo manifest | **có** |
+| `kubectl delete -f file.yaml` | xoá resource trong manifest | **có** |
 | `kubectl port-forward svc/<tên> 8083:8083 -n kagent` | mở đường từ máy bạn vào một Service (mục 7) | không (chỉ mở kết nối tạm) |
 
 Thói quen tốt của người làm DevOps: **đọc trước, sửa sau**. Dùng `get`, `describe`, `logs` để hiểu tình hình; thử `--dry-run=server` trước khi `apply` thật.
@@ -266,7 +266,7 @@ flowchart LR
 
 - Bên trong cluster, chương trình gọi Service bằng **tên miền** dạng `<tên-service>.<namespace>.svc.cluster.local`, ví dụ `kagent-controller.kagent.svc.cluster.local`. Tên đầy đủ này quan trọng: chương 05 kể chuyện dùng tên ngắn làm agent mất tool.
 - **Cổng** (port) là số phân biệt các dịch vụ trên cùng một địa chỉ — giống số máy lẻ của tổng đài. Controller của kagent nghe ở cổng 8083, giao diện web ở 8080.
-- Lệnh mở đường dây nóng tới kagent (các lab dùng suốt):
+- Lệnh mở port-forward tới kagent (các lab dùng suốt):
 
 ```bash
 kubectl -n kagent port-forward svc/kagent-controller 8083:8083
@@ -292,14 +292,14 @@ kubectl -n kagent port-forward svc/kagent-controller 8083:8083
 
 ## 9. Mở rộng Kubernetes: CRD và controller riêng
 
-> **Nói đơn giản.** Kubernetes biết sẵn các mẫu phiếu như Pod, Deployment, Service — nhưng không biết "Agent" là gì. **CRD** (Custom Resource Definition — định nghĩa tài nguyên tuỳ chỉnh) là cách **thêm một mẫu phiếu mới** vào Kubernetes. Có mẫu phiếu rồi thì cần một **quản đốc chuyên trách** đọc loại phiếu đó và làm việc: đó là controller riêng của phần mềm. kagent = một bộ mẫu phiếu mới + quản đốc của kagent.
+> **Nói đơn giản.** Kubernetes biết sẵn các loại resource như Pod, Deployment, Service — nhưng không biết "Agent" là gì. **CRD** (Custom Resource Definition — định nghĩa tài nguyên tuỳ chỉnh) là cách **thêm một loại resource mới** vào Kubernetes (hình dung: in thêm một mẫu phiếu mới). Có CRD rồi thì cần một **controller chuyên trách** đọc loại resource đó và làm việc: đó là controller riêng của phần mềm. kagent = một bộ CRD mới + controller của kagent.
 
 ```mermaid
 flowchart LR
-    CRD["CRD: dạy Kubernetes<br>mẫu phiếu Agent"] --> API["API server<br>giờ hiểu kind: Agent"]
-    U["Bạn: kubectl apply<br>phiếu Agent"] --> API
+    CRD["CRD: dạy Kubernetes<br>loại resource Agent"] --> API["API server<br>giờ hiểu kind: Agent"]
+    U["Bạn: kubectl apply<br>manifest Agent"] --> API
     API --> E[("etcd")]
-    KC["kagent controller<br>(quản đốc chuyên trách)"] -->|"theo dõi phiếu Agent"| API
+    KC["kagent controller<br>(quản đốc chuyên trách)"] -->|"theo dõi resource Agent"| API
     KC -->|"làm việc thật:<br>dựng agent, báo trạng thái"| OUT["agent chạy được"]
 ```
 
@@ -321,8 +321,8 @@ remotemcpservers       rmcps        api.kagent.dev/v1alpha3   true         Remot
 sandboxtemplates                    api.kagent.dev/v1alpha3   true         SandboxTemplate
 ```
 
-- `APIVERSION api.kagent.dev/v1alpha3` — nhóm mẫu phiếu của kagent, bản `v1alpha3`. Chữ **alpha** nghĩa là mẫu phiếu vẫn có thể còn thay đổi ở các bản sau.
-- `NAMESPACED true` — mỗi phiếu nằm trong một namespace.
+- `APIVERSION api.kagent.dev/v1alpha3` — nhóm API (CRD) của kagent, bản `v1alpha3`. Chữ **alpha** nghĩa là CRD vẫn có thể còn thay đổi ở các bản sau.
+- `NAMESPACED true` — mỗi resource nằm trong một namespace.
 - `SHORTNAMES` — tên viết tắt: `kubectl get mc` = `kubectl get modelconfigs`.
 
 Tài nguyên tạo từ CRD gọi là **custom resource** (tài nguyên tuỳ chỉnh). Bạn dùng chúng y như tài nguyên có sẵn: `kubectl get agents.api.kagent.dev`, `kubectl apply -f agent.yaml`, `kubectl describe`… Chương 01 giải thích từng loại của kagent.
@@ -333,13 +333,13 @@ Tài nguyên tạo từ CRD gọi là **custom resource** (tài nguyên tuỳ ch
 
 ## 10. Helm: cài cả bộ một lần
 
-> **Nói đơn giản.** Một phần mềm như kagent gồm hàng chục phiếu yêu cầu (Deployment, Service, CRD, quyền…). Gửi từng phiếu bằng tay thì quá mệt. **Helm** là **bộ lắp đặt trọn gói**: gói sẵn tất cả phiếu thành một **chart**, bạn chỉ cần chọn vài tuỳ chọn (**values**) rồi bấm cài. Mỗi lần cài là một **release**, có thể nâng cấp hoặc gỡ cả bộ.
+> **Nói đơn giản.** Một phần mềm như kagent gồm hàng chục resource (Deployment, Service, CRD, quyền…). Apply từng manifest bằng tay thì quá mệt. **Helm** là **bộ lắp đặt trọn gói**: gói sẵn tất cả manifest thành một **chart**, bạn chỉ cần chọn vài tuỳ chọn (**values**) rồi bấm cài. Mỗi lần cài là một **release**, có thể nâng cấp hoặc gỡ cả bộ.
 
 ```mermaid
 flowchart LR
-    CH["Chart kagent<br>(gói chứa mọi phiếu mẫu)"] --> H["helm install / upgrade"]
+    CH["Chart kagent<br>(gói chứa mọi manifest mẫu)"] --> H["helm install / upgrade"]
     V["values.yaml<br>(tuỳ chọn của bạn:<br>bật Harness, chọn model…)"] --> H
-    H -->|"điền tuỳ chọn vào mẫu,<br>gửi mọi phiếu cùng lúc"| K["Kubernetes"]
+    H -->|"điền values vào template,<br>apply mọi manifest cùng lúc"| K["Kubernetes"]
     K --> R["Release kagent<br>(một lần cài, nâng cấp/gỡ được)"]
 ```
 
@@ -367,13 +367,13 @@ Bản cài kagent gồm 6 release như trên (kèm `metallb`, `traefik` của ch
 
 ## 11. Ai được làm gì: RBAC, ServiceAccount, PodSecurity
 
-> **Nói đơn giản.** Trong khu công nghiệp, không phải ai cũng được vào mọi nơi. **RBAC** là hệ thống **thẻ ra vào**: thẻ ghi rõ được làm gì (xem, tạo, xoá) với loại tài nguyên nào, ở phân khu nào. Chương trình chạy trong Pod cũng cần thẻ — gọi là **ServiceAccount**. Còn **PodSecurity** là **quy định an toàn của phân khu**: phòng máy trong phân khu đó được phép làm những việc nguy hiểm tới mức nào.
+> **Nói đơn giản.** Trong khu công nghiệp, không phải ai cũng được vào mọi nơi. **RBAC** là hệ thống **thẻ ra vào**: thẻ ghi rõ được làm gì (xem, tạo, xoá) với loại resource nào, ở namespace nào. Chương trình chạy trong Pod cũng cần thẻ — gọi là **ServiceAccount**. Còn **PodSecurity** là **quy định an toàn của namespace**: Pod trong namespace đó được phép làm những việc nguy hiểm tới mức nào.
 
 **RBAC** (Role-Based Access Control — phân quyền theo vai trò) gồm hai mảnh:
 
 - **Role / ClusterRole** — danh sách quyền, ví dụ "được xem và tạo Pod". Role chỉ trong một namespace; ClusterRole áp cho cả cluster.
 - **RoleBinding / ClusterRoleBinding** — gắn danh sách quyền đó cho một người hay một ServiceAccount.
-- `cluster-admin` là **chìa khoá vạn năng**: làm gì cũng được. Bộ công cụ cài sẵn của kagent (`kagent-tools`) mặc định được cấp quyền tương đương — chương 05 và 10 nói vì sao đó là rủi ro lớn.
+- `cluster-admin` là **chìa khoá vạn năng**: làm gì cũng được. Tool server cài sẵn của kagent (`kagent-tools`) mặc định được cấp quyền tương đương — chương 05 và 10 nói vì sao đó là rủi ro lớn.
 
 **ServiceAccount** là "thẻ nhân viên" của chương trình: khi một Pod gọi API của Kubernetes, nó trình thẻ này, và RBAC quyết định thẻ được làm gì.
 
@@ -403,7 +403,7 @@ Kagent cần một số thành phần làm "việc nguy hiểm" hợp lệ (dự
 | **StorageClass** | **loại kho** cho thuê | cách cluster cấp ổ đĩa | cần có để cài kagent |
 | **ConfigMap** | **bảng thông báo** | cấu hình dạng văn bản cho chương trình | prompt dùng chung của agent |
 | **Secret** | **két sắt** | mật khẩu, API key | `kagent-gemini` giữ API key Gemini |
-| **NetworkPolicy** | **hàng rào** giữa các phòng | cho/chặn kết nối mạng giữa các Pod | chỉ bộ định tuyến mới vào được Worker |
+| **NetworkPolicy** | **hàng rào** giữa các phòng | cho/chặn kết nối mạng giữa các Pod | chỉ router mới vào được Worker |
 | **Probe (readiness)** | **hỏi thăm** "sẵn sàng chưa?" | Kubernetes chỉ gửi việc cho Pod trả lời "sẵn sàng" | agent BYO phải trả lời ở cổng 8081 |
 | **Label / selector** | **sticker** và cách **lọc theo sticker** | nhóm và tìm tài nguyên | `-l ate.dev/worker-pool=kagent-default` |
 | **Event** | **sổ nhật ký** của ban quản lý | ghi lại chuyện vừa xảy ra với tài nguyên | lý do Pod bị chặn |
@@ -417,7 +417,7 @@ Kagent cần một số thành phần làm "việc nguy hiểm" hợp lệ (dự
 | Bạn vừa học | kagent dùng nó thế nào | Đọc ở |
 |---|---|---|
 | CRD + controller | `Agent`, `Harness`, `AgentTemplate`… là CRD; controller của kagent biến chúng thành agent chạy được | chương 01 |
-| Trạng thái mong muốn | bạn viết phiếu agent; `status` cho biết agent hỏng ở tầng nào | chương 01 |
+| Trạng thái mong muốn | bạn viết manifest Agent; `status` cho biết agent hỏng ở tầng nào | chương 01 |
 | Deployment, Pod | controller, giao diện, tool server, và các **Worker** chứa agent đều là Pod | chương 02 |
 | Service, cổng 8083, port-forward | mọi giao diện của kagent đi qua một cổng | chương 02, 12 |
 | Namespace | agent chỉ thấy tài nguyên cùng namespace; namespace là ranh giới chia sẻ bí mật | chương 01, 10 |
@@ -425,7 +425,7 @@ Kagent cần một số thành phần làm "việc nguy hiểm" hợp lệ (dự
 | RBAC, ServiceAccount | tool server có quyền cluster-admin — rủi ro lớn nhất | chương 05, 10 |
 | Secret | API key nằm trong Secret, không bao giờ vào agent | chương 04 |
 
-Điều khác biệt lớn: kagent **không** chạy mỗi agent thành một Deployment như ứng dụng thường. Nó dùng một lớp riêng tên **Agent Substrate** để mỗi cuộc trò chuyện chạy trong một "phòng có khoá" riêng và "trả phòng" khi rảnh — chương 01 giải thích bằng chính hình ảnh khu công nghiệp ở trên.
+Điều khác biệt lớn: kagent **không** chạy mỗi agent thành một Deployment như ứng dụng thường. Nó dùng một lớp riêng tên **Agent Substrate** để mỗi Session (cuộc trò chuyện) chạy trong một **Actor** riêng (hình dung: phòng có khoá) và được **suspend** khi rảnh — chương 01 giải thích bằng chính hình ảnh khu công nghiệp ở trên.
 
 ---
 
@@ -433,10 +433,10 @@ Kagent cần một số thành phần làm "việc nguy hiểm" hợp lệ (dự
 
 - Kubernetes là **ban quản lý** tự động chạy, theo dõi và sửa ứng dụng trên nhiều máy.
 - **Cluster** (khu công nghiệp) → **node** (nhà xưởng) → **Pod** (phòng máy) → **container** (cỗ máy chạy từ image).
-- Bạn viết **phiếu yêu cầu YAML** mô tả điều muốn có; **controller** liên tục đối chiếu và sửa thực tế cho khớp.
+- Bạn viết **manifest YAML** (phiếu yêu cầu) mô tả điều muốn có; **controller** liên tục đối chiếu và sửa thực tế cho khớp.
 - **Service** là số tổng đài cố định; **port-forward** là đường dây nóng từ máy bạn vào cluster; **namespace** là phân khu.
-- **CRD** thêm mẫu phiếu mới — kagent dùng cách này; **Helm** cài cả bộ; **RBAC**, **ServiceAccount**, **PodSecurity** quyết định ai và cái gì được làm gì.
+- **CRD** thêm loại resource mới — kagent dùng cách này; **Helm** cài cả bộ; **RBAC**, **ServiceAccount**, **PodSecurity** quyết định ai và cái gì được làm gì.
 
 **Tham khảo thêm (tiếng Anh):** [Kubernetes concepts](https://kubernetes.io/docs/concepts/) · [kubectl quick reference](https://kubernetes.io/docs/reference/kubectl/quick-reference/) · [Helm](https://helm.sh/docs/intro/using_helm/).
 
-**Đọc tiếp:** bài nhập môn 3 — AI agent từ số 0 (sẽ viết), hoặc vào thẳng [chương 01 — Khái niệm cốt lõi](../01-khai-niem-cot-loi.md).
+**Đọc tiếp:** [Nhập môn 3 — AI agent từ số 0](03-ai-agent-tu-so-0.md).
