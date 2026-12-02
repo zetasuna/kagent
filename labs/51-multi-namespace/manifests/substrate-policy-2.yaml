@@ -1,0 +1,7 @@
+# Credential policy (lab 51, bước E): agent của team-a đọc được thêm Secret của namespace kagent (để dùng ModelConfig chung).
+credentialProvider:
+  namespacePolicies:
+    - atespace: kagent
+      allowedNamespaces: [kagent]
+    - atespace: team-a
+      allowedNamespaces: [team-a, kagent]

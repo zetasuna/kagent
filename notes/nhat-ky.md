@@ -2,6 +2,37 @@
 
 > Mới nhất ở trên cùng. Mỗi buổi: đã làm gì · thấy gì · câu hỏi mở · việc tiếp theo.
 
+## 2026-12-01 — callback có ký (OP-04, lab 42 bước O)
+
+- **Cách làm:** người dùng cho phép đổi tạm Helm values. Thêm bước O vào lab 42: lần 1 bật `config.push.allowHttp` + `allowPrivateNetworks` (giao tới mock trong cluster, chưa ký); lần 2 tạo khoá Ed25519 bằng `openssl`, Secret `kagent-push-signing`, bật `controller.push.signing.secretName` và `sendTimeout=2s`; trả values bằng `--reset-values`, kiểm `diff`, xoá Secret và file khoá. Mock thành bên nhận mẫu: kiểm chữ ký Ed25519 bằng Python thuần (thử với `openssl` và vector RFC 8032) theo JWKS của issuer tin cậy, cùng `iss`, `aud`, hạn, `taskId`; không ghi token.
+- **Thấy gì:** vòng 6 sạch. Chưa ký → callback không có `Authorization`, chỉ gửi `INPUT_REQUIRED` và trạng thái kết thúc. Có ký → JWKS khớp khoá (`kid` = sha256 khoá công khai, docs không nói), JWT EdDSA 300 s, `aud` là danh sách đúng URL kể cả query, thêm `jti`, `nbf`; issuer tự lấy `http://kagent-controller.kagent.svc.cluster.local:8083`. Token giả đúng mọi claim chỉ bị lộ ở chữ ký (`401`). `500`, `302` (không đi theo), chậm quá `sendTimeout` → thử lại ~8, ~20, ~42 s. Callback tới `10.0.0.1` từ bước J được thử giao lại ngay khi mở mạng nội bộ.
+- **Cập nhật:** ma trận OP-04 ✅ (82 dòng đã kiểm chứng), chương 10, 12, troubleshooting (+1 mục).
+- **Hiện trạng cluster:** values kagent đúng bản gốc, không còn Secret `kagent-push-signing`, namespace `lab42` đã xoá.
+
+## 2026-12-01 — lab 50 (xác thực, danh tính) và 51 (nhiều namespace)
+
+- **Cách làm:** vẫn dùng mock LLM của lab 42 (thêm phần giải JWT không kiểm chữ ký và gọi `ResolveAgentIdentity` khi nhận Actor token — không ghi token). Hai lab đổi tạm Helm values của kagent và Agent Substrate (người dùng cho phép), lưu values gốc trước rồi trả bằng `--reset-values -f <bản gốc>`, kiểm bằng `diff`; lab 51 tạo tạm namespace `team-a` gắn `privileged` (người dùng cho phép, đã xoá). Không cài IdP: oauth2-proxy chỉ render chart.
+- **Lab 50 (xác thực):** vòng 2 sạch. `insecure` bỏ qua `Authorization`; `?user_id=` thắng header ở `/mcp`, A2A HTTP nhưng **không** ở gRPC-web. `trusted-proxy` nhận token **tự viết** (không kiểm chữ ký), **có** kiểm `exp` (docs: không), không kiểm `nbf`; người tạo lưu dạng mã mờ `base64(chế độ).base64(danh tính)` → **đổi chế độ là Session cũ mất chủ**; CLI không có chỗ khai token. ServiceAccount: audience `kagent-invocation`, TokenReview đệm 25–30 s. Actor token cho dịch vụ ngoài (`actorJwt`): ES256, 900 s; `ResolveAgentIdentity` trả cả annotation `last-applied-configuration`. oauth2-proxy của chart chỉ đứng trước giao diện.
+- **Lab 51 (nhiều namespace):** vòng 1 sạch, 8/8 nhận định đúng. Ba lớp rào độc lập: RBAC, `allowedNamespaces` (ModelConfig, tool server), credential policy của Substrate — thiếu policy thì agent `Ready` nhưng `403`, cả với Secret của chính namespace. Namespace cần WorkerPool riêng và PodSecurity `privileged` (docs không nói). Thu hẹp `allowedNamespaces` không cắt agent đang dùng. `watchNamespaces` → Role từng namespace (tool server thành admin từng namespace); `Selector` cần quyền list/watch Namespace. **Namespace không tách người gọi API.** CLI `-n team-a` hỏng khi không có port-forward cố định. ActorTemplate của namespace đã xoá tự dọn sau ~2 phút.
+- **Chạy lại:** lab 40, 42, 43, 44 với bản mock mới — kết quả như vòng trước (chỉ khác mã, thời gian).
+- **Cập nhật:** ma trận (12 dòng; 81 dòng đã kiểm chứng: 80 ✅, 1 ❌), README tiến độ, chương 10 (mục 11 mới: nhiều đội trên một bản cài; xác thực; Actor token), 04 (dùng chung ModelConfig, `actorJwt`), 05 (tool server từ namespace khác), 12 (API ở `trusted-proxy`), troubleshooting thêm 8 mục (63 mục, 61 ✅), UC05 kết luận 🔴 (🟡 nếu các team tin nhau, 2,6/5), kết luận H3, H4, H16.
+- **Câu hỏi mở:** snapshot S3 của atespace đã xoá có được dọn không; đăng nhập OIDC thật (cần IdP); chia sẻ RemoteMCPServer có header từ Secret giữa namespace.
+- **Hiện trạng cluster:** Helm values của kagent và Agent Substrate đúng bản gốc; credential policy chỉ còn `kagent`; không còn namespace `team-a`, `team-b`, `lab42`.
+- **Tiếp theo:** lab 52 (observability, gồm token theo team của UC05), 53 (nâng cấp, gỡ cài), 54 (sự cố, vận hành).
+
+## 2026-12-01 — lab 4x (giao diện) bằng mock LLM, không tốn token
+
+- **Cách làm:** lab cần agent trả lời thì dùng **mock LLM** tự viết ([`labs/42-a2a-grpc-api/mock-llm.py`](../labs/42-a2a-grpc-api/mock-llm.py), thư viện chuẩn Python, chạy trong namespace `lab42`): nói giao thức OpenAI Chat Completions (cả stream), trả lời theo từ khoá (`HOI_NGUOI` → gọi `ask_user`, `CHAM` → chờ 30 s), báo usage cố định, ghi log loại header `Authorization` (không ghi giá trị) và lịch sử tin nhắn model nhận. ModelConfig `provider: OpenAI` + `openAI.baseUrl` trỏ vào mock. Phần trình duyệt của lab 40 viết sẵn, chưa chạy.
+- **Lab 41 (CLI/TUI):** vòng 5 sạch. CLI không có checkpoint/fork/schedule/share/xoá Agent; `kagent apply` chỉ nhận Agent/AgentTemplate (kiểu khác báo sai hướng); `-o yaml` hỏng; `dashboard` không chạy trên Linux; `bug-report` gọi kiểu 0.x, bỏ sót `ate-system`; `kagent apply --user-id khach@…` sửa được AgentTemplate dù không có RBAC; TUI 4 khung.
+- **Lab 42 (A2A, gRPC):** vòng 2, 3 sạch. **Câu trả lời cũ của agent được gửi lại cho model dưới vai `user`** (provider OpenAI); `cachedInputTokens` luôn 0, không có `models`; usage từng phản hồi nằm trên artifact; một Session chạy một task một lúc (`resource conflict`); callback tới IP nội bộ đăng ký được, chặn lúc giao, thử lại gấp đôi; 23 service gRPC (docs nhắc ~8), người lạ tạo/xoá được SandboxTemplate, thấy mọi namespace và Actor của người khác.
+- **Lab 43 (MCP):** vòng 2, 3 sạch. 27 tool, tasks + elicitation chạy đúng; lời gọi chặn gặp HITL trả ngay câu hỏi (docs: chờ mãi); xoá checkpoint khi còn fork → `Checkpoint not found` (docs Clean up vướng); giới hạn 1 MiB đúng từng byte.
+- **Lab 40 (UI, phần lệnh):** vòng 1 sạch. Trình duyệt gọi controller bằng gRPC-web ở `/api`; URL API qua `/env-config.js` (docs: `/config.json`); `X-User-Id` đi qua nginx; pipeline file đính kèm đúng docs (`[truncated]` ở 200.000 ký tự…); ví dụ `ui.httpRoute` của docs render ra route không backend.
+- **Lab 44 (agentgateway, tuỳ chọn):** vòng 1 sạch, chạy agentgateway 1.7.0 **độc lập** (một Deployment + file cấu hình, không cài CRD) — cùng image với egress gateway. `reject` → 403, Session hỏng vĩnh viễn; `mask` → `<EMAIL_ADDRESS>` và cứu được Session; phạm vi mặc định **có** kết quả tool (docs kagent: không).
+- **Cập nhật:** ma trận (21 dòng; 70 dòng đã kiểm chứng), README tiến độ, chương 04 (mục 10 mới), 06, 07, 10, 11, 12 (mục 5 viết lại), troubleshooting thêm 10 mục (55 mục, 53 ✅).
+- **Câu hỏi mở:** giao callback thật và ký (OP-04) cần đổi Helm values — chưa làm, chờ đồng ý; lỗi vai `user` có xảy ra với provider Gemini không (cần mock giao thức Gemini hoặc tốn token); phần trình duyệt lab 40.
+- **Hiện trạng cluster:** không còn tài nguyên lab (namespace `lab42`, `lab44` đã xoá); model mặc định vẫn `gemini-3.1-flash-lite`.
+- **Tiếp theo:** lab 5x (auth, nhiều namespace, observability, nâng cấp, sự cố).
+
 ## 2026-11-30 (buổi 2) — viết lại `docs/` thành tài liệu tự đứng được
 
 - **Yêu cầu:** tài liệu cũ chủ yếu tóm tắt và dẫn link docs chính thức; viết lại để đọc xong là hiểu, docs chỉ dùng để kiểm chứng; thêm sơ đồ mermaid; format chuẩn, không ngắt dòng cứng.

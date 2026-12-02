@@ -1,0 +1,41 @@
+# Lab 51 — hai agent của team-a dùng thứ của namespace kagent:
+# - team-a-chung: ModelConfig dùng chung kagent/lab42-mock (Secret nằm ở kagent)
+# - team-a-tool: tool server kagent/kagent-tool-server (chart tạo, mặc định chỉ nhận tham chiếu cùng namespace)
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: team-a-chung
+  namespace: team-a
+spec:
+  template:
+    inline:
+      description: Agent của team-a dùng ModelConfig chung ở namespace kagent
+      modelConfig:
+        name: lab42-mock
+        namespace: kagent
+      systemPrompt: You are the team-a shared-model assistant.
+  harnessRef:
+    name: team-a-harness
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: team-a-tool
+  namespace: team-a
+spec:
+  template:
+    inline:
+      description: Agent của team-a dùng kagent-tool-server ở namespace kagent
+      modelConfig:
+        name: team-a-mock
+      systemPrompt: You are the team-a tools assistant.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: kagent-tool-server
+              namespace: kagent
+            tools:
+              - k8s_get_resources
+  harnessRef:
+    name: team-a-harness

@@ -1,0 +1,70 @@
+# Lab 51 — namespace team-b KHÔNG có WorkerPool (không cần privileged). Harness trỏ tên pool của namespace kagent
+# để xem Harness chỉ chọn được pool cùng namespace; Agent thứ hai trỏ Harness không có trong team-b.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-b
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: team-b-mock-key
+  namespace: team-b
+stringData:
+  OPENAI_API_KEY: lab42-khong-phai-key-that
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: team-b-mock
+  namespace: team-b
+spec:
+  provider: OpenAI
+  model: mock-model-1
+  apiKeySecret: team-b-mock-key
+  apiKeySecretKey: OPENAI_API_KEY
+  openAI:
+    baseUrl: http://mock-llm.lab42.svc.cluster.local:8080/v1
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: team-b-harness
+  namespace: team-b
+spec:
+  kagent: {}
+  substrate:
+    workerPoolRef:
+      name: kagent-default
+    snapshotPolicy:
+      location: s3://ate-snapshots/team-b/
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: team-b-agent
+  namespace: team-b
+spec:
+  template:
+    inline:
+      description: Agent của team-b, Harness trỏ pool của namespace kagent
+      modelConfig:
+        name: team-b-mock
+      systemPrompt: You are the team-b assistant.
+  harnessRef:
+    name: team-b-harness
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: team-b-harness-kagent
+  namespace: team-b
+spec:
+  template:
+    inline:
+      description: Agent của team-b trỏ Harness kagent-default (chỉ có ở namespace kagent)
+      modelConfig:
+        name: team-b-mock
+      systemPrompt: You are the team-b assistant.
+  harnessRef:
+    name: kagent-default

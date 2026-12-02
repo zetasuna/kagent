@@ -40,7 +40,7 @@ Chuẩn bị trước khi đổi bất kỳ bộ cài nào:
 
 Cam kết tương thích bắt đầu từ 1.0: migration chỉ thêm, mỗi bản minor tương thích với dòng trước. Từ 0.10.x lên 1.0 không có đường nâng tại chỗ ([chương 00](00-tong-quan.md#khac-0x)). Repo theo dõi bản mới bằng `scripts/snapshot-upstream.sh` rồi so thư mục `upstream/`.
 
-**Bằng chứng:** ✅ lab 10 — 6 bộ cài ở 3 namespace; ✅ 2026-11-30 — `GoldenEgressPolicy` có trong tham số chạy của `ate-controller`. 📄 — thứ tự nâng cấp, các bước chuẩn bị, cam kết tương thích (lab 53 chưa chạy).
+**Bằng chứng:** ✅ lab 10 — 6 bộ cài ở 3 namespace; ✅ 2026-11-30 — `GoldenEgressPolicy` có trong tham số chạy của `ate-controller`; ✅ lab 41 — `kagent db migrate status`/`version` chạy với chuỗi kết nối của owner (Secret `kagent-postgres-owner`, port-forward PostgreSQL, `--db-role kagent_owner`): `3 migration(s) applied (at v3), 0 pending`. 📄 — thứ tự nâng cấp, các bước chuẩn bị, cam kết tương thích (lab 53 chưa chạy).
 
 **Kiểm chứng:** docs [`operations/upgrade`](../upstream/1.0.1/docs/operations/upgrade.md), [`reference/versions`](../upstream/1.0.1/docs/reference/versions.md) · lab [10](../labs/10-cai-dat-helm-vs-cli/), [53](../labs/53-nang-cap-go-cai-dat/) (chưa chạy).
 
@@ -191,10 +191,12 @@ Chỗ xem nhanh:
 | Actor đổi trạng thái | log `ate-api-server` (`Actor state changed`) |
 | Tool MCP bị bỏ | log Worker `failed to discover MCP tools; omitting toolset for this invocation` |
 | Yêu cầu ra ngoài | log `atenet-egress` (chỉ có yêu cầu được phép — [chương 08](08-sandbox-va-egress.md#chan-doan)) |
+| Callback (push) có giao được không | log controller `push delivery attempt failed` (mức `ERROR`, kèm lý do: địa chỉ bị chặn, DNS…) — API không báo |
+| Gom thông tin để báo lỗi | `kagent bug-report` (chạy ở thư mục trống): YAML của Agent, AgentTemplate, Harness, ModelConfig, RemoteMCPServer, **tên** Secret, log controller/Worker/PostgreSQL/tool server/UI — thiếu toàn bộ `ate-system`, EgressPolicy, SandboxTemplate, WorkerPool, phải gom thêm; log có thể chứa nội dung trò chuyện, soát trước khi gửi |
 
 Số liệu (metrics) của controller, dấu vết (trace) và số liệu giám sát của Agent Substrate ở lab 52; tình huống sự cố ở lab 54; mọi lỗi đã gặp gom ở [troubleshooting](troubleshooting.md).
 
-**Bằng chứng:** ✅ lab 12, 21, 30, 35 — các dòng log trong bảng đã dùng để chẩn đoán trong lab.
+**Bằng chứng:** ✅ lab 12, 21, 30, 35 — các dòng log trong bảng đã dùng để chẩn đoán trong lab; ✅ lab 42 — dòng `push delivery attempt failed`; ✅ lab 41 — nội dung và chỗ thiếu của `kagent bug-report`.
 
 **Kiểm chứng:** docs [`operations/debug`](../upstream/1.0.1/docs/operations/debug.md), [`observability/substrate-telemetry`](../upstream/1.0.1/docs/observability/substrate-telemetry.md) · lab [12](../labs/12-agent-dau-tien/), [21](../labs/21-remote-mcp-server/), [30](../labs/30-suspend-checkpoint-fork/), [35](../labs/35-workerpool-sandbox-class/).
 

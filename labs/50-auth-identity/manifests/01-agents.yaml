@@ -1,0 +1,48 @@
+# Lab 50: hai agent dùng mock LLM của lab 42.
+# - lab50-agent: ModelConfig lab42-mock (key giả trong Secret) — dùng cho các phép thử xác thực.
+# - lab50-danh-tinh: ModelConfig lab50-actorjwt — egress gateway chèn Actor token (JWT do Agent Substrate ký)
+#   thay cho API key; mock ghi các claim của token và hỏi controller agent nào đang gọi (ResolveAgentIdentity).
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab50-actorjwt
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: mock-model-1
+  actorJwt:
+    audiences: [lab50-mock, kagent-agent-info]
+  openAI:
+    baseUrl: http://mock-llm.lab42.svc.cluster.local:8080/v1
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab50-agent
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Agent mock của lab 50 (xác thực)
+      modelConfig:
+        name: lab42-mock
+      systemPrompt: You are the lab 50 mock assistant.
+  harnessRef:
+    name: kagent-default
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab50-danh-tinh
+  namespace: kagent
+  labels:
+    team: lab50
+spec:
+  template:
+    inline:
+      description: Agent mock của lab 50 — gọi model bằng Actor token
+      modelConfig:
+        name: lab50-actorjwt
+      systemPrompt: You are the lab 50 identity assistant.
+  harnessRef:
+    name: kagent-default

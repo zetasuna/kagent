@@ -7,7 +7,7 @@
 1. kagent là gì, giải quyết vấn đề gì.
 2. Bức tranh lớn: những khái niệm nào, chúng nối với nhau ra sao — bằng một bộ hình ảnh đời thường dùng xuyên suốt.
 3. Bộ tài liệu gồm những phần nào, nên đọc theo thứ tự nào.
-4. Sau 25 lab trên homelab, kagent 1.0.1 mạnh ở đâu, yếu ở đâu.
+4. Sau 27 lab trên homelab, kagent 1.0.1 mạnh ở đâu, yếu ở đâu.
 
 **Cần đọc trước:** nếu bạn chưa biết container, Kubernetes, AI agent — đọc phần **nhập môn** trước (mục 4). Nếu đã biết, đọc thẳng chương này.
 
@@ -208,11 +208,11 @@ Toàn bộ 95 tính năng, mỗi tính năng một dòng kèm nguồn, lab và m
 
 <a id="danh-gia"></a>
 
-## 7. Đánh giá sau 25 lab
+## 7. Đánh giá sau 27 lab
 
-Tới 2026-11-30 đã chạy lab 10–14, 20–28, 30–35. Mỗi lab có một vòng chạy nguyên văn không phải sửa hướng dẫn, trừ lab 28: bản sửa cuối (`request_id` mới cho mỗi vòng chạy lab) chưa được chạy lại để xác nhận. Lab 4x (giao diện) và 5x (bảo mật, vận hành) chưa chạy. Kết luận đầy đủ và giả thuyết H1–H16: [`danh-gia/ket-luan.md`](../danh-gia/ket-luan.md).
+Tới 2026-12-01 đã chạy lab 10–14, 20–28, 30–35, 40–44, 50–51. Mỗi lab có một vòng chạy nguyên văn không phải sửa hướng dẫn, trừ lab 28: bản sửa cuối (`request_id` mới cho mỗi vòng chạy lab) chưa được chạy lại để xác nhận. Chưa chạy: phần trình duyệt của lab 40, lab 52–54 (observability, nâng cấp, sự cố). Kết luận đầy đủ và giả thuyết H1–H16: [`danh-gia/ket-luan.md`](../danh-gia/ket-luan.md).
 
-> **Nói đơn giản.** Sau khi tự tay chạy 25 bài lab, kết luận ngắn: kagent **làm rất tốt phần sandbox và giữ credential**, chi phí suspend/resume nhỏ; nhưng **cấu hình mặc định chưa an toàn cho nhiều người dùng chung**, nhiều lỗi cấu hình **không báo gì cả**, và một số yêu cầu cài đặt **docs không nhắc tới**.
+> **Nói đơn giản.** Sau khi tự tay chạy 27 bài lab, kết luận ngắn: kagent **làm rất tốt phần sandbox và giữ credential**, chi phí suspend/resume nhỏ; nhưng **cấu hình mặc định chưa an toàn cho nhiều người dùng chung**, nhiều lỗi cấu hình **không báo gì cả**, và một số yêu cầu cài đặt **docs không nhắc tới**.
 
 ```mermaid
 flowchart LR
@@ -235,9 +235,11 @@ flowchart LR
 - **Suspend/resume:** mỗi lượt resume Actor p50 160–170 mili giây; Session đang suspend sống sót khi mất Worker, sang máy khác khoảng 0,2 giây. Mỗi Actor đang chạy giữ 1 CPU và 1 GiB RAM — máy 3 CPU chỉ chạy được 2 Actor cùng lúc.
 - **Tính năng agent:** tool, subagent, skill, duyệt tool, structured output, memory, compaction, scheduled run đều chạy. Điểm yếu chung: **lỗi lặng lẽ** — tool viết sai tên thì biến mất, địa chỉ không tra được vẫn báo `Accepted` (lab 21), quyền mạng sai vẫn `Ready` (lab 34); schedule kẹt `RUNNING` khi Actor sập (lab 28). Tính năng tự khám phá model (ModelProviderConfig) có tên mà chưa chạy.
 - **Model Gemini** (key miễn phí): 15 lần gọi/phút và 500 lần/ngày mỗi model; harness `kagent` gửi một lần gọi mỗi lượt và **không tự thử lại** khi gặp lỗi 429/503.
-- **Bảo mật mặc định:** chế độ `insecure` + bộ phân quyền cho phép tất cả: ai tới được cổng 8083 của controller là tự khai mình là ai và làm được mọi thứ — chỉ hợp với homelab.
-- **Docs có 10 chỗ sai hoặc tự mâu thuẫn** đã được lab xác nhận — ví dụ subagent (lab 22), skill "chỉ đọc" (lab 23), nhật ký 403 khi bị chặn (lab 34), câu lỗi khi thiếu Worker (lab 35).
-- **Use case đã có kết luận:** [UC03](../danh-gia/use-cases/uc03-coding-agent-sandbox.md) — agent viết và chạy code trong Sandbox: 🟡 dùng có điều kiện (3,3/5).
+- **Giao diện và API:** CLI, A2A, gRPC, MCP và giao diện web đều chạy; API làm được nhiều hơn docs kể (23 service gRPC, docs nhắc ~8) — người lạ tạo/xoá được SandboxTemplate, thấy mọi namespace; với provider OpenAI, câu trả lời cũ của agent được gửi lại cho model dưới vai `user` (lab 42).
+- **Bảo mật mặc định:** chế độ `insecure` + bộ phân quyền cho phép tất cả: ai tới được cổng 8083 của controller là tự khai mình là ai và làm được mọi thứ — chỉ hợp với homelab. Bật `trusted-proxy` cũng chưa đủ: controller không kiểm chữ ký token, nên phải chặn mọi đường vào trừ cổng đăng nhập; đổi chế độ xác thực làm Session cũ mất chủ (lab 50).
+- **Nhiều đội trên một bản cài:** namespace tách được tài nguyên (RBAC), tham chiếu chéo (`allowedNamespaces`) và Secret (credential policy của Agent Substrate), nhưng **không** tách người gọi API; mỗi namespace chạy agent cần WorkerPool riêng và PodSecurity `privileged` (lab 51).
+- **Docs có 13 chỗ sai hoặc tự mâu thuẫn** đã được lab xác nhận — ví dụ subagent (lab 22), skill "chỉ đọc" (lab 23), nhật ký 403 khi bị chặn (lab 34), câu lỗi khi thiếu Worker (lab 35), kiểm hạn token ở `trusted-proxy` (lab 50).
+- **Use case đã có kết luận:** [UC03](../danh-gia/use-cases/uc03-coding-agent-sandbox.md) — agent viết và chạy code trong Sandbox: 🟡 dùng có điều kiện (3,3/5); [UC05](../danh-gia/use-cases/uc05-nen-tang-nhieu-team.md) — nền tảng cho nhiều đội: 🔴 nếu các đội không tin nhau, 🟡 nếu tin nhau (2,6/5).
 
 | Use case | Câu hỏi |
 |---|---|
@@ -248,7 +250,7 @@ flowchart LR
 | [UC05](../danh-gia/use-cases/uc05-nen-tang-nhieu-team.md) | Nền tảng agent cho nhiều đội dùng chung |
 | [UC06](../danh-gia/use-cases/uc06-byo-tu-framework-khac.md) | Mang agent viết bằng framework khác vào |
 
-**Bằng chứng:** ✅ lab 10 (cài đặt, user namespace, `kagent install` trên Talos), lab 11, 34 (credential), lab 34 (chặn ở DNS, không có nhật ký), lab 33 (Sandbox, quá bộ nhớ, 2 Actor/máy 3 CPU), lab 30 (p50 160–170 ms), lab 35 (sang máy khác ~0,2 s), lab 20–28 (tính năng agent, lỗi lặng lẽ, kẹt `RUNNING`), lab 11 (ModelProviderConfig ❌), lab 14 (bảo mật mặc định), lab 20, 24, 35 (quota Gemini). Danh sách 10 chỗ docs sai: giả thuyết H16 trong [`danh-gia/ket-luan.md`](../danh-gia/ket-luan.md).
+**Bằng chứng:** ✅ lab 10 (cài đặt, user namespace, `kagent install` trên Talos), lab 11, 34 (credential), lab 34 (chặn ở DNS, không có nhật ký), lab 33 (Sandbox, quá bộ nhớ, 2 Actor/máy 3 CPU), lab 30 (p50 160–170 ms), lab 35 (sang máy khác ~0,2 s), lab 20–28 (tính năng agent, lỗi lặng lẽ, kẹt `RUNNING`), lab 11 (ModelProviderConfig ❌), lab 14 (bảo mật mặc định), lab 20, 24, 35 (quota Gemini), lab 40–44 (giao diện, API), lab 50 (xác thực), lab 51 (nhiều namespace). Danh sách 13 chỗ docs sai: giả thuyết H16 trong [`danh-gia/ket-luan.md`](../danh-gia/ket-luan.md).
 
 ---
 

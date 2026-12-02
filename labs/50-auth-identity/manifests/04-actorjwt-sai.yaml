@@ -1,0 +1,43 @@
+# Ba ModelConfig mà API server phải từ chối (lab 50, bước D). Chỉ dùng với: kubectl apply --dry-run=server
+# 1) actorJwt cùng apiKeySecret  2) audience dành riêng kagent-runtime  3) expirationSeconds < 300
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab50-sai-1
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: mock-model-1
+  apiKeySecret: lab42-mock-key
+  apiKeySecretKey: OPENAI_API_KEY
+  actorJwt:
+    audiences: [lab50-mock]
+  openAI:
+    baseUrl: http://mock-llm.lab42.svc.cluster.local:8080/v1
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab50-sai-2
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: mock-model-1
+  actorJwt:
+    audiences: [kagent-runtime]
+  openAI:
+    baseUrl: http://mock-llm.lab42.svc.cluster.local:8080/v1
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab50-sai-3
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: mock-model-1
+  actorJwt:
+    audiences: [lab50-mock]
+    expirationSeconds: 200
+  openAI:
+    baseUrl: http://mock-llm.lab42.svc.cluster.local:8080/v1

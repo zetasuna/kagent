@@ -1,0 +1,8 @@
+# Credential policy của Agent Substrate (lab 51, bước C): giữ policy sẵn có của kagent, thêm team-a chỉ đọc Secret của team-a.
+# Danh sách này THAY toàn bộ danh sách cũ — bản cài của repo chỉ có policy cho kagent (scripts/values/substrate.yaml).
+credentialProvider:
+  namespacePolicies:
+    - atespace: kagent
+      allowedNamespaces: [kagent]
+    - atespace: team-a
+      allowedNamespaces: [team-a]

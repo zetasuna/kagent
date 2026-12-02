@@ -169,7 +169,7 @@ spec:
 
 Bốn quy tắc được kiểm ngay lúc apply — sai là Kubernetes từ chối: `tokenPassthrough` với provider Gemini; khối riêng không khớp `provider`; thiếu `apiKeySecret`; đặt cùng lúc hai kiểu chứng minh. Lưu ý `tokenPassthrough: false` vẫn bị tính là "đã đặt" — field nào không dùng thì bỏ hẳn.
 
-**Bằng chứng:** ✅ lab 11 — bốn quy tắc kiểm lúc apply (CEL). 📄 — `tokenPassthrough`, `actorJwt` và các giới hạn của chúng (homelab không có cổng LLM nội bộ để thử).
+**Bằng chứng:** ✅ lab 11 — bốn quy tắc kiểm lúc apply (CEL); ✅ lab 50 — `actorJwt` với mock LLM đóng vai cổng LLM nội bộ: egress gateway chèn token ES256 (`iss` `https://idp.ate-system.svc`, `sub` `actor/<atespace>/session-<mã>`, sống 900 s) thay cho key; apply bị từ chối khi đặt cùng `apiKeySecret` (`at most one of the fields … may be set`), khi audience là `kagent-runtime` (`the runtime control-plane audience is reserved`) hay `expirationSeconds` dưới 300. 📄 — `tokenPassthrough` (cần người gọi A2A có token của provider).
 
 **Kiểm chứng:** docs [`about-model-providers#forward-the-callers-token`](../upstream/1.0.1/docs/setup/model-providers/about-model-providers.md#forward-the-callers-token), [`#authenticate-as-the-actor`](../upstream/1.0.1/docs/setup/model-providers/about-model-providers.md#authenticate-as-the-actor) · lab [11](../labs/11-modelconfig/) bước C.
 
@@ -330,7 +330,7 @@ flowchart LR
 
 - `stream: false` dùng cho đích không chịu kiểu "chảy dần" (streaming); người gọi vẫn nhận câu trả lời chảy dần qua A2A. Harness `codex`, `claude` không đọc field này.
 
-**Bằng chứng:** 📄 — mọi ý của mục này theo docs; cơ chế revision đã kiểm ở chương 01 (lab 13).
+**Bằng chứng:** ✅ lab 42 — đổi `stream` sinh revision mới sau ~3 s; Session cũ vẫn gọi model với `stream: true`, Session tạo sau khi revision mới xong thì `stream: false`; Session tạo ngay sau khi sửa (trước khi revision xong) vẫn nhận revision cũ. ✅ lab 13 — cơ chế revision (chương 01). 📄 — đổi key không sinh revision.
 
 **Kiểm chứng:** docs [`about-model-providers#use-a-modelconfig`](../upstream/1.0.1/docs/setup/model-providers/about-model-providers.md#use-a-modelconfig), [`#turn-off-model-streaming`](../upstream/1.0.1/docs/setup/model-providers/about-model-providers.md#turn-off-model-streaming).
 
@@ -405,9 +405,95 @@ spec:
 3. Agent Substrate cho namespace của Agent đọc Secret ở namespace của ModelConfig.
 4. Controller theo dõi cả hai namespace.
 
-**Bằng chứng:** 📄 — chưa kiểm (để dành cho lab 51 về nhiều namespace).
+```yaml
+# Điều 2 — trong ModelConfig ở namespace kagent: cho mọi namespace có nhãn shared-models=allowed
+spec:
+  allowedNamespaces:
+    from: Selector            # Same (mặc định) | All | Selector
+    selector:
+      matchLabels:
+        shared-models: allowed
+---
+# Điều 3 — values của chart substrate: danh sách THAY THẾ TOÀN BỘ, nhớ chép lại mục cũ
+credentialProvider:
+  namespacePolicies:
+    - atespace: kagent
+      allowedNamespaces: [kagent]
+    - atespace: team-a                      # atespace = namespace của Agent
+      allowedNamespaces: [team-a, kagent]   # được đọc Secret ở hai namespace này
+```
 
-**Kiểm chứng:** docs [`about-model-providers#share-a-modelconfig-across-namespaces`](../upstream/1.0.1/docs/setup/model-providers/about-model-providers.md#share-a-modelconfig-across-namespaces).
+Thiếu điều nào thì hỏng kiểu nào:
+
+| Thiếu | Triệu chứng |
+|---|---|
+| 1 — không ghi namespace | tìm ModelConfig trong namespace của Agent → không thấy |
+| 2 — `allowedNamespaces` | Agent `ResolvedRefs=False`: `resolve ModelConfig "kagent/<tên>": reference from namespace "team-a" denied by allowedNamespaces` |
+| 3 — quyền đọc Secret | Agent **vẫn `Ready`**, nhưng mọi lượt gọi model lỗi `403 Forbidden`; log `k8s-credential-provider` (namespace `ate-system`) ghi `credential request denied: atespace not permitted for namespace` |
+| 4 — controller không theo dõi namespace | Agent không có status nào — không ai xử lý |
+
+- `Selector` khi controller bị giới hạn namespace (`global.watchNamespaces`) cần thêm ClusterRole list/watch Namespace, nếu không: `requires Namespace list/watch access`.
+- `allowedNamespaces` chỉ chặn lúc dựng revision: thu hẹp lại thì Agent `Ready=False` nhưng Session mới **vẫn chạy** bằng revision cũ — muốn cắt hẳn phải gỡ cả quyền Secret (điều 3).
+- Ba lớp rào giữa các namespace và giới hạn của chúng: [chương 10](10-bao-mat.md#nhieu-doi).
+
+**Bằng chứng:** ✅ lab 51 — đủ bốn điều kiện thì agent `team-a` dùng được ModelConfig của `kagent`; thiếu điều 2 → `denied by allowedNamespaces`; thiếu điều 3 → `Ready` + `403` với log từ chối; `Selector` cần quyền Namespace khi giới hạn namespace, cấp vào là chạy; thu hẹp về `Same` vẫn chạy bằng revision cũ. 📄 — điều 1 (lab không thử bỏ namespace).
+
+**Kiểm chứng:** docs [`about-model-providers#share-a-modelconfig-across-namespaces`](../upstream/1.0.1/docs/setup/model-providers/about-model-providers.md#share-a-modelconfig-across-namespaces) · lab [51](../labs/51-multi-namespace/) bước E, F.
+
+---
+
+<a id="tu-host"></a>
+
+## 10. Endpoint tương thích OpenAI tự host và cổng LLM (agentgateway)
+
+> **Nói đơn giản.** Rất nhiều máy chủ "nói tiếng OpenAI": model tự chạy (vLLM, Ollama…), cổng LLM đứng chặn trước model (agentgateway, LiteLLM…), hay cả một **mock** giả làm model để thử nghiệm. Với kagent, tất cả đều khai cùng một kiểu: `provider: OpenAI` + `openAI.baseUrl`. Đặt một cổng LLM ở giữa cho phép **soi và chặn** nội dung trước khi nó tới model — ví dụ che địa chỉ email.
+
+```mermaid
+flowchart LR
+    A["Actor<br>(chỉ cầm placeholder)"] --> E["egress gateway của Substrate<br>chèn key từ Secret"]
+    E --> G["agentgateway (tuỳ chọn)<br>prompt guard: mask / reject"]
+    G --> M["model tự host hoặc mock<br>nói giao thức OpenAI"]
+    E -.->|"không có cổng LLM"| M
+```
+
+```yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab42-mock
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: mock-model-1
+  apiKeySecret: lab42-mock-key              # key (giả) — egress gateway chèn vào header Authorization
+  apiKeySecretKey: OPENAI_API_KEY
+  openAI:
+    baseUrl: http://mock-llm.lab42.svc.cluster.local:8080/v1   # Service trong cluster, http được
+```
+
+Những gì đã thấy khi chạy:
+
+- Địa chỉ trong cluster (`http://…svc.cluster.local`) dùng được; request tới model đi từ pod `atenet-egress` (không đi thẳng từ Actor) và mang key thật trong Secret, không phải placeholder.
+- Mỗi request luôn kèm danh sách tool (7 built-in tool: `read_file`, `write_file`, `edit_file`, `list_files`, `grep_file`, `bash`, `ask_user`) và mặc định **stream** — endpoint phải hiểu cả hai.
+- **Câu trả lời cũ của agent được gửi lại cho model dưới vai `user`**, không phải `assistant`: lượt thứ hai, model nhận `user: xin chao`, `user: <câu agent đã trả lời>`, `user: luot hai`. Trong **một** lượt có gọi tool thì vai `assistant`/`tool` vẫn đúng. Model có thể hiểu nhầm câu của chính nó là của người dùng.
+- Token usage: `cachedInputTokens` luôn 0 dù endpoint báo `cached_tokens`; extension usage không có danh sách `models`.
+- Một mock nhỏ ([`labs/42-a2a-grpc-api/mock-llm.py`](../labs/42-a2a-grpc-api/mock-llm.py)) đủ để thử mọi luồng — kể cả hỏi người (HITL), huỷ, callback — mà không tốn token.
+
+**Prompt guard của agentgateway** (đặt giữa egress gateway và model):
+
+| Hành động | Điều xảy ra | Khi nào dùng |
+|---|---|---|
+| `reject` | gateway trả `403`; agent báo `OpenAI API error: 403 Forbidden`, task `FAILED`; tin bị chặn nằm lại trong transcript nên **mọi lượt sau của Session cũng bị chặn** | quy định cấm tuyệt đối, chấp nhận mất Session |
+| `mask` | chuỗi khớp bị thay (`<EMAIL_ADDRESS>`, `<CREDIT_CARD>`) rồi mới tới model; Session đang hỏng vì `reject` chạy lại được | mặc định nên chọn cho agent trò chuyện |
+| `audit` | chỉ ghi lại, cho đi qua | thử guard trước khi bật thật |
+
+Guard xét cả **system prompt** (agent có email trong system prompt hỏng mọi lượt khi `reject`) và — với agentgateway 1.7.0 khi không ghi `scope` — cả **kết quả tool**.
+
+> **Docs nói khác:** docs kagent nói phạm vi mặc định chỉ gồm system prompt và tin nhắn, muốn xét kết quả tool phải thêm `ToolOutput`; agentgateway 1.7.0 đã xét kết quả tool khi không ghi `scope`. Docs cũng chỉ hướng dẫn cách cài bản Kubernetes (controller + CRD Gateway API + `AgentgatewayModel` thử nghiệm); chạy agentgateway độc lập bằng một Deployment và file cấu hình cũng đủ cho guard.
+
+**Bằng chứng:** ✅ lab 42 — mock trong cluster, key được chèn, request từ `atenet-egress`, vai `user` của câu trả lời cũ, `cachedInputTokens` 0; ✅ lab 43, 44 — cùng hiện tượng vai `user`; ✅ lab 44 — `reject`/`mask`/phạm vi qua agentgateway 1.7.0 độc lập. 📄 — vLLM, LiteLLM thật; cách cài agentgateway bằng CRD.
+
+**Kiểm chứng:** docs [`byo-openai`](../upstream/1.0.1/docs/setup/model-providers/byo-openai.md), [`byo-agentgateway`](../upstream/1.0.1/docs/setup/model-providers/byo-agentgateway.md), [`examples/agentgateway`](../upstream/1.0.1/docs/examples/agentgateway.md) · lab [42](../labs/42-a2a-grpc-api/), [44](../labs/44-agentgateway/).
 
 ---
 
@@ -419,5 +505,6 @@ spec:
 - `kagent`/`byo` dùng mọi provider; `codex` chỉ OpenAI/Bedrock, `claude` chỉ Anthropic/Bedrock.
 - Gemini miễn phí: 15 lần/phút, 500 lần/ngày mỗi model, đặt lại 15:00 giờ Việt Nam; harness `kagent` không tự thử lại 429/503, và lượt hỏng vẫn để tin nhắn trong lịch sử.
 - ModelProviderConfig có CRD nhưng chưa được xử lý ở 1.0.1.
+- Endpoint tương thích OpenAI (tự host, cổng LLM, mock) khai bằng `provider: OpenAI` + `baseUrl`; câu trả lời cũ của agent được gửi lại cho model dưới vai `user`. agentgateway đặt ở giữa che (`mask`) hoặc chặn (`reject`) PII — `reject` làm hỏng cả Session.
 
 **Đọc tiếp:** [chương 05 — Tool, MCP, subagent, skill](05-tool-mcp-subagent-skill.md).

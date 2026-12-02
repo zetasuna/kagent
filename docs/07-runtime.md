@@ -166,8 +166,11 @@ grpcurl -plaintext -d '{"checkpointId": "<checkpoint-id>", "requestId": "<uuid>"
 - Chỉ tạo được ở **ranh giới lượt** và phải đúng task vừa xong: chỉ vào task cũ sau khi Session đã đi tiếp → `conversation advanced beyond the expected task` (`KAGENT_CHECKPOINT_CONVERSATION_ADVANCED`). Trạng thái tốt là `CHECKPOINT_STATE_READY`.
 - Session fork có mã và `contextId` riêng, tên theo checkpoint; hai nhánh không thấy nhau (nhánh biết `ALPHA-7`, không biết `99`; Session gốc không biết `GREEN`).
 - Session fork mang theo **cả `/data`** tại thời điểm checkpoint (fork đọc được `/data/workspace/ben.txt`) — docs chỉ nói fork "phát lại hội thoại", không nhắc file.
+- Ngay sau một lượt, snapshot của lượt đó có thể chưa ghi xong → `snapshot for the expected task is not ready`; thử lại sau khoảng 1 giây (cùng `requestId`, gọi lặp an toàn).
+- Còn Session fork từ một checkpoint thì checkpoint đó **không xoá được** — kagent báo `Checkpoint not found` (sai bản chất, checkpoint vẫn còn). Xoá các Session fork trước.
+- Cùng thao tác có qua MCP (`create_session_checkpoint`, `list_session_checkpoints`, `fork_session`, `delete_session_checkpoint`); CLI không có lệnh. Giao diện web gọi checkpoint là **Snapshot**.
 
-**Bằng chứng:** ✅ lab 30 — Tag `checkpoint-<id>`; lỗi khi chỉ task cũ; `CHECKPOINT_STATE_READY`; hai nhánh độc lập (`ALPHA-7`/`99`/`GREEN`); nhánh đọc được `/data/workspace/ben.txt`.
+**Bằng chứng:** ✅ lab 30 — Tag `checkpoint-<id>`; lỗi khi chỉ task cũ; `CHECKPOINT_STATE_READY`; hai nhánh độc lập (`ALPHA-7`/`99`/`GREEN`); nhánh đọc được `/data/workspace/ben.txt`. ✅ lab 43 — qua MCP: `request_id` chống tạo trùng; fork nhận lại đủ transcript tới lượt đã ghim; `not ready` ngay sau lượt; xoá checkpoint khi còn fork → `Checkpoint not found`. 📄 — tên "Snapshot" trên giao diện web.
 
 **Kiểm chứng:** docs [`about/substrate-runtime/suspend-and-resume#checkpoints`](../upstream/1.0.1/docs/about/substrate-runtime/suspend-and-resume.md#checkpoints), [`examples/agent-substrate`](../upstream/1.0.1/docs/examples/agent-substrate.md) · lab [30](../labs/30-suspend-checkpoint-fork/) bước E–G.
 

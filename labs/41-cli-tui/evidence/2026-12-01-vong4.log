@@ -1,0 +1,323 @@
+# Lab 41 — vong4 (2026-12-01), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-12-01 14:19:44 · labs/41-cli-tui/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 44] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 48] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ M=labs/41-cli-tui/manifests
+[exit=0  0.0s]
+$ B=.runs/lab41; mkdir -p $B
+[exit=0  0.0s]
+$ KHACH=khach@example.com
+[exit=0  0.0s]
+
+########## [khoi 3, dong 61] A — Phiên bản, cấu hình CLI, định dạng đầu ra
+$ kagent version
+{"backend_version":"1.0.1","build_date":"2026-11-12","git_commit":"558e3d7","kagent_version":"1.0.1"}
+[exit=0  0.0s]
+$ kagent config view | jq -c '{connection, output, logging}'
+{"connection":{"apiUrl":"http://localhost:8083","gatewayUrl":"http://localhost:8083","namespace":"kagent","userId":"admin@kagent.dev","timeout":"300s"},"output":{"format":"table"},"logging":{"level":"info"}}
+[exit=0  0.1s]
+$ kagent config validate
+Configuration is valid
+[exit=0  0.0s]
+$ kagent config view --component controller
+Error: controller configuration requires --config
+[exit=1  0.0s]
+$ kagent agent list -o json
+{"metadata":{},"items":null}
+[exit=0  0.1s]
+$ kagent agent list -o yaml
+Error: unsupported output format "yaml": must be table or json
+[exit=1  0.1s]
+$ kagent agent list -o wide
+Error: invalid configuration: validation error: output.format: must be in list [table, json, yaml]
+[exit=1  0.0s]
+$ kagent completion zsh | sed -n '1,3p'
+#compdef kagent
+compdef _kagent kagent
+
+[exit=0  0.1s]
+
+########## [khoi 4, dong 82] B — Agent và AgentTemplate bằng `kagent apply`
+$ kagent apply -f $M/01-template.yaml
++----------------+----------------------+
+| NAME           | CREATED              |
++----------------+----------------------+
+| lab41-template | 2026-12-01T07:19:48Z |
++----------------+----------------------+
+[exit=0  0.1s]
+$ kagent apply -f $M/02-agent.yaml
++-------------+---------+----------------------+
+| NAME        | READY   | CREATED              |
++-------------+---------+----------------------+
+| lab41-agent | UNKNOWN | 2026-12-01T07:19:48Z |
++-------------+---------+----------------------+
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab41-agent --timeout=300s
+agent.api.kagent.dev/lab41-agent condition met
+[exit=0  9.6s]
+$ kagent agent list
++-------------+-------+----------------------+
+| NAME        | READY | CREATED              |
++-------------+-------+----------------------+
+| lab41-agent | True  | 2026-12-01T07:19:48Z |
++-------------+-------+----------------------+
+[exit=0  0.1s]
+$ kagent agent get lab41-agent -o json | jq -c '{name: .metadata.name, ready: ([.status.conditions[]? | select(.type == "Ready") | .status] | first), ghi_boi: ([.metadata.managedFields[]?.manager] | unique)}'
+{"name":"lab41-agent","ready":"True","ghi_boi":["app"]}
+[exit=0  0.1s]
+$ kagent agent template list
++----------------+----------------------+
+| NAME           | CREATED              |
++----------------+----------------------+
+| lab41-template | 2026-12-01T07:19:48Z |
++----------------+----------------------+
+[exit=0  0.1s]
+$ kagent agent template get lab41-template -o json | jq -c '{name: .metadata.name, spec}'
+{"name":"lab41-template","spec":{"modelConfig":{"name":"default-model-config"},"description":"Tro ly thu nghiem CLI cua lab 41","systemPrompt":"You are a concise assistant for lab 41."}}
+[exit=0  0.1s]
+$ # Ai được sửa? Người dùng không có quyền Kubernetes nào vẫn sửa được AgentTemplate qua API của kagent
+$ kagent apply -f $M/01-template.yaml --user-id $KHACH
++----------------+----------------------+
+| NAME           | CREATED              |
++----------------+----------------------+
+| lab41-template | 2026-12-01T07:19:48Z |
++----------------+----------------------+
+[exit=0  0.1s]
+$ kubectl auth can-i update agenttemplates.api.kagent.dev -n kagent --as=$KHACH
+no
+[exit=1  0.1s]
+
+########## [khoi 5, dong 103] C — Session: tạo, chống trùng, phân trang, phân vùng theo người dùng, xoá
+$ R=lab41-$(date +%s)
+[exit=0  0.0s]
+$ S1=$(kagent agent session create --agent lab41-agent --request-id $R -o json | jq -r '.session.id')
+[exit=0  0.1s]
+$ S2=$(kagent agent session create --agent lab41-agent --request-id $R -o json | jq -r '.session.id')
+[exit=0  0.1s]
+$ echo "S1=$S1"; echo "S2=$S2"; [ "$S1" = "$S2" ] && echo "cung request-id -> cung Session"
+S1=01a23079-7e3b-7247-83ad-d407c7b2a4a3
+S2=01a23079-7e3b-7247-83ad-d407c7b2a4a3
+cung request-id -> cung Session
+[exit=0  0.0s]
+$ S3=$(kagent agent session create --agent lab41-agent -o json | jq -r '.session.id'); echo "S3=$S3"
+S3=01a23079-7ed8-7a6b-8ffd-532e624747e7
+[exit=0  0.1s]
+$ kagent agent session get $S1 -o json | jq -c '.session | {id, creator, state, contextId, a2aAuthority}'
+{"id":"01a23079-7e3b-7247-83ad-d407c7b2a4a3","creator":"admin@kagent.dev","state":"RUNTIME_STATE_READY","contextId":"01a23079-7e3b-7247-83ad-d407c7b2a4a3","a2aAuthority":"session-01a23079-7e3b-7247-83ad-d407c7b2a4a3.kagent.actors.resources.substrate.ate.dev"}
+[exit=0  0.1s]
+$ kagent agent session list
++--------------------------------------+--------------------+-------+----------------------+
+| ID                                   | AGENT              | STATE | CREATED              |
++--------------------------------------+--------------------+-------+----------------------+
+| 01a23079-7e3b-7247-83ad-d407c7b2a4a3 | kagent/lab41-agent | READY | 2026-12-01T07:19:58Z |
+| 01a23079-7ed8-7a6b-8ffd-532e624747e7 | kagent/lab41-agent | READY | 2026-12-01T07:19:58Z |
++--------------------------------------+--------------------+-------+----------------------+
+[exit=0  0.1s]
+$ P=$(kagent agent session list --page-size 1 -o json | jq -r '.page.nextPageToken'); echo "token=$P -> $(echo $P | base64 -d)"
+token=MDFhMjMwNzktN2UzYi03MjQ3LTgzYWQtZDQwN2M3YjJhNGEz -> 01a23079-7e3b-7247-83ad-d407c7b2a4a3
+[exit=0  0.1s]
+$ kagent agent session list --page-size 1 --page-token $P -o json | jq -c '{ids: [.sessions[].id], page}'
+{"ids":["01a23079-7ed8-7a6b-8ffd-532e624747e7"],"page":{}}
+[exit=0  0.1s]
+$ kagent agent session list --user-id $KHACH
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ kagent agent session get $S1 --user-id $KHACH
+Error: get Session: rpc error: code = NotFound desc = Session not found
+[exit=1  0.1s]
+$ kagent agent session delete $S1 --user-id $KHACH
+Error: delete Session: rpc error: code = NotFound desc = Session not found
+[exit=1  0.1s]
+$ kagent agent session delete $S3
++--------------------------------------+--------------------+---------+----------------------+
+| ID                                   | AGENT              | STATE   | CREATED              |
++--------------------------------------+--------------------+---------+----------------------+
+| 01a23079-7ed8-7a6b-8ffd-532e624747e7 | kagent/lab41-agent | DELETED | 2026-12-01T07:19:58Z |
++--------------------------------------+--------------------+---------+----------------------+
+[exit=0  0.1s]
+$ kagent agent session list
++--------------------------------------+--------------------+-------+----------------------+
+| ID                                   | AGENT              | STATE | CREATED              |
++--------------------------------------+--------------------+-------+----------------------+
+| 01a23079-7e3b-7247-83ad-d407c7b2a4a3 | kagent/lab41-agent | READY | 2026-12-01T07:19:58Z |
++--------------------------------------+--------------------+-------+----------------------+
+[exit=0  0.1s]
+
+########## [khoi 6, dong 130] D — Những việc CLI không làm được
+$ { kagent --help; kagent agent --help; kagent agent session --help; kagent agent template --help; kagent sandbox --help; } 2>&1 | grep -i -E 'checkpoint|fork|schedul|share|rename' || echo "khong co lenh checkpoint/fork/schedule/share/rename"
+khong co lenh checkpoint/fork/schedule/share/rename
+[exit=0  0.2s]
+$ kagent agent --help | grep -E '^ +(create|delete) ' || echo "khong co lenh tao/xoa Agent rieng (chi co kagent apply; xoa phai dung kubectl)"
+khong co lenh tao/xoa Agent rieng (chi co kagent apply; xoa phai dung kubectl)
+[exit=0  0.0s]
+$ kagent agent session --help | sed -n '/Available Commands/,/^$/p'
+Available Commands:
+  create      Create a Session
+  delete      Delete a Session
+  get         Get a Session
+  list        List your Sessions
+  push        Manage A2A task push callbacks
+
+[exit=0  0.0s]
+$ kagent apply -f $M/03-modelconfig.yaml
+Error: parse Agent manifest "labs/41-cli-tui/manifests/03-modelconfig.yaml": error unmarshaling JSON: while decoding JSON: json: unknown field "apiKeySecret"
+[exit=1  0.0s]
+$ kagent apply -f $M/04-harness.yaml
+Error: parse Agent manifest "labs/41-cli-tui/manifests/04-harness.yaml": error unmarshaling JSON: while decoding JSON: json: unknown field "kagent"
+[exit=1  0.0s]
+$ kubectl apply --dry-run=server -f $M/03-modelconfig.yaml -f $M/04-harness.yaml
+modelconfig.api.kagent.dev/lab41-model created (server dry run)
+harness.api.kagent.dev/lab41-harness created (server dry run)
+[exit=0  0.1s]
+
+########## [khoi 7, dong 148] E — Sandbox trong CLI
+$ kagent sandbox --help | sed -n '/Available Commands/,/^$/p'
+Available Commands:
+  create      Create a sandbox from a prepared template
+  delete      delete a sandbox
+  download    Download a file, replacing the local destination only after success
+  exec        Start a command once and wait for its result
+  get         get a sandbox
+  kill        Terminate a process and its children
+  list        List your sandboxes
+  process     Inspect process status without waiting
+  resume      resume a sandbox
+  suspend     suspend a sandbox
+  templates   List SandboxTemplates in the selected namespace
+  upload      Stream a local file into a sandbox (replaces the remote file)
+  wait        Collect output and wait for an existing process without restarting it
+
+[exit=0  0.0s]
+$ kagent sandbox templates
+NAMESPACE  NAME  IMAGE
+[exit=0  0.1s]
+$ kagent sandbox list
+ID  TEMPLATE  STATE  OPERATION  EXPIRES  FAILURE
+[exit=0  0.1s]
+
+########## [khoi 8, dong 158] F — `kagent db migrate`: phiên bản cấu trúc bảng
+$ kubectl -n kagent port-forward svc/kagent-postgres 15432:5432 >/dev/null 2>&1 &
+[exit=0  0.0s]
+$ sleep 3
+[exit=0  3.0s]
+$ ( umask 077; kubectl -n kagent get secret kagent-postgres-owner -o jsonpath='{.data.ownerConnectionString}' | base64 -d | sed 's#@kagent-postgres.kagent.svc.cluster.local:5432#@127.0.0.1:15432#' >| $B/owner.url )
+[exit=0  0.0s]
+$ kagent db migrate status --db-url-file $B/owner.url --db-role kagent_owner
+3 migration(s) applied (at v3), 0 pending
+[exit=0  0.1s]
+$ kagent db migrate version --db-url-file $B/owner.url --db-role kagent_owner
+3
+[exit=0  0.1s]
+$ rm -f $B/owner.url; pkill -f 'port-forward svc/kagent-postgre[s] 15432'
+[exit=0  0.0s]
+
+########## [khoi 9, dong 173] G — `kagent bug-report`
+$ ( cd $B && kagent bug-report )
+Gathering bug report information...
+Error getting toolserver resources: `kubectl get toolserver -n kagent -o yaml` failed: exit status 1
+Error getting mcpserver resources: `kubectl get mcpserver -n kagent -o yaml` failed: exit status 1
+Bug report generated in directory: kagent-bug-report-20261201-142002
+WARNING: Please review and scrub any sensitive information before sharing the bug report.
+[exit=0  1.3s]
+$ D=$(ls -d $B/kagent-bug-report-* | tail -1); ls $D
+agent.yaml
+agenttemplate.yaml
+harness.yaml
+kagent-controller-5cfcd699db-cjmjj-controller-logs.txt
+kagent-default-679c58c6cb-hvjxk-worker-logs.txt
+kagent-postgres-0-postgres-logs.txt
+kagent-tools-5b7c6fbcc5-fd6vr-tools-logs.txt
+kagent-ui-5999c9c797-v86kw-ui-logs.txt
+modelconfig.yaml
+remotemcpserver.yaml
+secrets.txt
+versions.txt
+[exit=0  0.0s]
+$ sed -n '1,8p' $D/secrets.txt
+NAME
+kagent-gemini
+kagent-pg-passwords
+kagent-postgres-owner
+kagent-postgres-readwrite
+pg-admin
+sh.helm.release.v1.kagent-crds.v1
+sh.helm.release.v1.kagent-crds.v10
+[exit=0  0.0s]
+$ grep -l -E 'AIza[0-9A-Za-z_-]{20}' $D/* || echo "khong thay API key Gemini trong bao cao"
+khong thay API key Gemini trong bao cao
+[exit=0  0.0s]
+$ ls $D | grep -E 'ate-|atelet|atenet' || echo "bao cao khong co log nao cua Agent Substrate (ate-system)"
+bao cao khong co log nao cua Agent Substrate (ate-system)
+[exit=0  0.0s]
+
+########## [khoi 10, dong 190] H — `kagent dashboard`
+$ kagent dashboard </dev/null
+Dashboard is not available on this platform
+You can easily start the dashboard by running:
+kubectl port-forward -n kagent service/kagent-ui 8082:8080
+and then opening http://localhost:8082 in your browser
+[exit=0  0.0s]
+
+########## [khoi 11, dong 198] I — TUI
+$ kagent </dev/null
+Error: kagent requires a terminal; use `kagent agent session list` and `kagent agent invoke` for non-interactive use
+[exit=1  0.1s]
+$ python3 labs/41-cli-tui/tui-chup.py 10 kagent | sed -n '1,40p'
+[>1u
+kagent
+1.0.1
+╭────────────────────────────────╮
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│
+[1] Namespaces
+[0]
+lab41-agent
+·
+01a23079
+● READY
+active 11s ago
+> kagent
+1
+──────────────────────────────────────────────────────────────────────────────────────────────────────
+╰────────────────────────────────╯
+[2] Agents
+> (all)
+[3] Sessions
+>
+●
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+T
+ype a message (Enter to send)
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+navigate: ↑↓  focus: click, tab or 0-4  search: /  enter: drill down, open  newline: alt+enter or ctrl+j  sidebar: /sidebar  refresh: ctrl+r
+details: ctrl+d  tool output: ctrl+x  quit: ctrl+c
+[exit=0  10.5s]
+
+########## [khoi 12, dong 212] I — TUI  -> BO QUA (Terminal 3 / UI)
+
+########## [khoi 13, dong 244] Dọn dẹp
+$ kagent agent session delete $S1 --force
++--------------------------------------+--------------------+---------+----------------------+
+| ID                                   | AGENT              | STATE   | CREATED              |
++--------------------------------------+--------------------+---------+----------------------+
+| 01a23079-7e3b-7247-83ad-d407c7b2a4a3 | kagent/lab41-agent | DELETED | 2026-12-01T07:19:58Z |
++--------------------------------------+--------------------+---------+----------------------+
+[exit=0  0.1s]
+$ kubectl delete -f $M/02-agent.yaml -f $M/01-template.yaml --ignore-not-found
+agent.api.kagent.dev "lab41-agent" deleted from kagent namespace
+agenttemplate.api.kagent.dev "lab41-template" deleted from kagent namespace
+[exit=0  0.1s]
+$ rm -rf $B
+[exit=0  0.0s]
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-12-01 14:20:15

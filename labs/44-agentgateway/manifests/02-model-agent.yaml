@@ -1,0 +1,44 @@
+# ModelConfig trỏ vào agentgateway của lab 44 (gateway chuyển tiếp tới mock LLM của lab 42) và hai Agent:
+# lab44-agent (prompt bình thường) và lab44-email (system prompt có sẵn một địa chỉ email).
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab44-agw
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: mock-model-1
+  apiKeySecret: lab42-mock-key
+  apiKeySecretKey: OPENAI_API_KEY
+  openAI:
+    baseUrl: http://agentgateway.lab44.svc.cluster.local:8080/v1
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab44-agent
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Agent của lab 44, gọi model qua agentgateway
+      modelConfig:
+        name: lab44-agw
+      systemPrompt: You summarize support tickets in two sentences.
+  harnessRef:
+    name: kagent-default
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab44-email
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Agent của lab 44 có email trong system prompt
+      modelConfig:
+        name: lab44-agw
+      systemPrompt: You summarize support tickets. Escalations go to support-lead@example.com.
+  harnessRef:
+    name: kagent-default

@@ -1,0 +1,10 @@
+# EgressPolicy để TẠO QUA gRPC API (EgressPolicyService) dưới danh tính không có quyền RBAC nào (lab 50, bước C).
+# Không apply bằng kubectl. Chỉ cấp một đích vô hại, không chèn credential.
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: lab50-qua-api
+  namespace: kagent
+spec:
+  destinations:
+    - origin: https://example.org

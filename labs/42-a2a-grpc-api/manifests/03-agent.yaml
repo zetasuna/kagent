@@ -1,0 +1,23 @@
+# AgentTemplate + Agent dùng mock LLM (lab 42). Tên có gạch ngang để xem agent card đổi thành gạch dưới.
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab42-template
+  namespace: kagent
+spec:
+  description: Trợ lý mock của lab 42 — không gọi model thật
+  modelConfig:
+    name: lab42-mock
+  systemPrompt: You are the lab 42 mock assistant.
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab42-agent
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab42-template
+  harnessRef:
+    name: kagent-default

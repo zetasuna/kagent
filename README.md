@@ -163,7 +163,7 @@ Trạng thái: ⬜ chưa làm · 📝 có hướng dẫn chạy từng bước, 
 | N3 | [Nhập môn 3 — AI agent từ số 0](docs/nhap-mon/03-ai-agent-tu-so-0.md) | model, prompt, token, quota, tool, MCP, A2A, prompt injection | ✅ |
 | N4 | [Nhập môn 4 — Mạng và bảo mật](docs/nhap-mon/04-mang-va-bao-mat-can-ban.md) | DNS, HTTP, gRPC, TLS, chứng chỉ, egress, xác thực, token | ✅ |
 | N5 | [Nhập môn 5 — Lưu trữ](docs/nhap-mon/05-luu-tru-can-ban.md) | volume, PVC, PostgreSQL, kho S3, snapshot | ✅ |
-| 00 | [Tổng quan](docs/00-tong-quan.md) | kagent là gì, bảng hình ảnh dùng xuyên suốt, bản đồ tài liệu, đánh giá sau 25 lab | ✅ |
+| 00 | [Tổng quan](docs/00-tong-quan.md) | kagent là gì, bảng hình ảnh dùng xuyên suốt, bản đồ tài liệu, đánh giá sau 27 lab | ✅ |
 | 01 | [Khái niệm cốt lõi](docs/01-khai-niem-cot-loi.md) | Harness, AgentTemplate, Agent, revision, Session, Actor | ✅ |
 | 02 | [Kiến trúc](docs/02-kien-truc.md) | thành phần kagent + Substrate, đường đi một tin nhắn, mạng, lưu trữ | ✅ |
 | 03 | [Cài đặt](docs/03-cai-dat.md) | script Helm và `kagent install`, kiểm tra, gỡ, các bẫy | ✅ |
@@ -173,10 +173,10 @@ Trạng thái: ⬜ chưa làm · 📝 có hướng dẫn chạy từng bước, 
 | 07 | [Runtime](docs/07-runtime.md) | snapshot, ngủ/thức, checkpoint/fork, Worker, sức chứa, sandbox class | ✅ |
 | 08 | [Sandbox và egress](docs/08-sandbox-va-egress.md) | SandboxTemplate, Sandbox, EgressPolicy, chẩn đoán lần bị chặn | ✅ |
 | 09 | [Harness khác và BYO](docs/09-harness-khac-va-byo.md) | `claude`, `codex`, `byo`, hợp đồng A2A | ✅ |
-| 10 | [Bảo mật](docs/10-bao-mat.md) | mô hình mối đe doạ, hai mặt phẳng phân quyền, cô lập, checklist cứng hoá | 🔄 (chờ lab 50, 51) |
+| 10 | [Bảo mật](docs/10-bao-mat.md) | mô hình mối đe doạ, hai mặt phẳng phân quyền, cô lập, nhiều đội trên một bản cài, checklist cứng hoá | ✅ |
 | 11 | [Vận hành](docs/11-van-hanh.md) | nâng cấp, DB/HA, snapshot, hết hạn Session, đổi cấu hình, debug | 🔄 (chờ lab 53, 54) |
-| 12 | [API và giao diện](docs/12-api-va-giao-dien.md) | tra cứu CRD, đối tượng tạo qua API, CLI/UI/gRPC/A2A/MCP | 🔄 (chờ lab 4x) |
-| —  | [Troubleshooting](docs/troubleshooting.md)            | Lỗi → nguyên nhân → cách sửa (45 mục, 43 ✅), mỗi mục mở bằng câu "Nghĩa là gì" | 🔄 |
+| 12 | [API và giao diện](docs/12-api-va-giao-dien.md) | tra cứu CRD, đối tượng tạo qua API, CLI/TUI, A2A, gRPC (23 service), MCP, giao diện web | ✅ (phần trình duyệt của lab 40 chưa chạy) |
+| —  | [Troubleshooting](docs/troubleshooting.md)            | Lỗi → nguyên nhân → cách sửa (64 mục, 62 ✅), mỗi mục mở bằng câu "Nghĩa là gì" | 🔄 |
 | —  | [Từ điển](docs/glossary.md)                           | 49 mục từ nền + 42 mục của kagent (theo glossary upstream), mỗi mục có hình dung đời thường | ✅ |
 
 ### Đánh giá (`danh-gia/`)
@@ -184,7 +184,7 @@ Trạng thái: ⬜ chưa làm · 📝 có hướng dẫn chạy từng bước, 
 | Tài liệu | Nội dung | TT |
 |---|---|:---:|
 | [Tiêu chí](danh-gia/tieu-chi.md) | Mức bằng chứng, thang điểm, 9 tiêu chí, trọng số | ✅ |
-| [Ma trận tính năng](danh-gia/ma-tran-tinh-nang.md) | 95 tính năng; 57 dòng đã kiểm chứng (56 ✅, 1 ❌) qua lab 10–14, 20–28, 30–35; 36 dòng chờ lab 4x/5x hoặc chưa có lab (📝/⬜); 2 dòng không làm được trên homelab (⏭️) | 🔄 |
+| [Ma trận tính năng](danh-gia/ma-tran-tinh-nang.md) | 95 tính năng; 82 dòng đã kiểm chứng (81 ✅, 1 ❌) qua lab 10–14, 20–28, 30–35, 40–44, 50–51; 11 dòng chờ lab 52–54 hoặc chưa có lab (⬜/🔄 còn 📄); 2 dòng không làm được trên homelab (⏭️) | 🔄 |
 | [Use cases](danh-gia/use-cases/) | 6 tình huống, có đánh giá sơ bộ 📄; UC03 đã có kết luận sau lab (🟡 3,3/5) | 🔄 |
 | [So sánh giải pháp](danh-gia/so-sanh-giai-phap.md) | kagent và các phương án khác | ⬜ |
 | [Kết luận](danh-gia/ket-luan.md) | Tổng hợp cuối cùng — giả thuyết H1–H16 đã đối chiếu với lab; phần tóm tắt và điểm tổng chờ lab 4x/5x | 🔄 |
@@ -230,18 +230,18 @@ Trạng thái: ⬜ chưa làm · 📝 có hướng dẫn chạy từng bước, 
 
 | # | Lab | Tính năng | TT |
 |---|---|---|:---:|
-| 40 | [UI](labs/40-ui/) | IF-01, IF-02, EG-04 | ⬜ |
-| 41 | [CLI và TUI](labs/41-cli-tui/) | IF-03, IF-04, OP-06, SB-04 | ⬜ |
-| 42 | [A2A và gRPC API](labs/42-a2a-grpc-api/) | IF-05, IF-06, SE-04, OP-04, OB-05, SB-05 | ⬜ |
-| 43 | [kagent MCP server](labs/43-kagent-mcp-server/) | IF-07, TL-07, SB-06, RT-03 | ⬜ |
-| 44 | [agentgateway (tuỳ chọn)](labs/44-agentgateway/) | IF-08, MD-02 | ⬜ |
+| 40 | [UI](labs/40-ui/) | IF-01, IF-02, EG-04 | ✅ phần lệnh · 📝 trình duyệt |
+| 41 | [CLI và TUI](labs/41-cli-tui/) | IF-03, IF-04, OP-06, SB-04, IN-07 | ✅ |
+| 42 | [A2A và gRPC API](labs/42-a2a-grpc-api/) | IF-05, IF-06, SE-04, OB-05, SB-05, MD-02, MD-04 (OP-04 chưa: cần đổi Helm) | ✅ |
+| 43 | [kagent MCP server](labs/43-kagent-mcp-server/) | IF-07, TL-07, SB-06, RT-03 | ✅ |
+| 44 | [agentgateway (tuỳ chọn)](labs/44-agentgateway/) | IF-08, MD-02 | ✅ |
 
 **5x — Bảo mật & vận hành**
 
 | # | Lab | Tính năng | TT |
 |---|---|---|:---:|
-| 50 | [Xác thực và danh tính](labs/50-auth-identity/) | SC-01, SC-02, SC-03, SC-04, SC-05, SC-06, TL-02 | ⬜ |
-| 51 | [Nhiều namespace](labs/51-multi-namespace/) | NS-01, NS-02, NS-03, NS-04, MD-08, TL-05 | ⬜ |
+| 50 | [Xác thực và danh tính](labs/50-auth-identity/) | SC-01, SC-02, SC-03, SC-04, SC-05, SC-06 (TL-02 ở lab 20) | ✅ |
+| 51 | [Nhiều namespace](labs/51-multi-namespace/) | NS-01, NS-02, NS-03, NS-04, MD-08, TL-05 | ✅ |
 | 52 | [Observability](labs/52-observability/) | OB-01, OB-02, OB-03, OB-04, OB-05, SC-07 | ⬜ |
 | 53 | [Nâng cấp và gỡ cài đặt](labs/53-nang-cap-go-cai-dat/) | IN-04, IN-06, IN-07, OP-05 | ⬜ |
 | 54 | [Sự cố và vận hành](labs/54-su-co-va-van-hanh/) | RT-07, OP-01, OP-02, OP-03 | ⬜ |

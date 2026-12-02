@@ -1,0 +1,15 @@
+# Agent dùng mock LLM của lab 42 (ModelConfig lab42-mock) — gọi qua kagent MCP server ở lab 43.
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab43-agent
+  namespace: kagent
+spec:
+  template:
+    inline:
+      description: Agent mock của lab 43, gọi qua MCP
+      modelConfig:
+        name: lab42-mock
+      systemPrompt: You are the lab 43 mock assistant.
+  harnessRef:
+    name: kagent-default

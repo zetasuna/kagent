@@ -126,9 +126,13 @@ Hai điều cần biết khi đổi kho:
 - Thay đổi mất **70–272 s** mới tới được controller (danh sách `discoveredTools` cập nhật chậm).
 - Agent trỏ tới tool đã bị bỏ vẫn `Ready=True`; tool đó chỉ lặng lẽ biến mất.
 
-**Bằng chứng:** ✅ lab 10, 20 — 126 tool và cách chia nhóm; ✅ lab 20 — 46 tool ghi; `can-i '*' '*'` = yes; agent có `shell` liệt kê Secret mọi namespace, xoá được Deployment; ba cách thu hẹp cho đúng các con số trong bảng; `lab20-sre` chỉ đọc; trễ 70–272 s; tool đã bỏ vẫn `Ready=True`.
+### Dùng từ namespace khác
 
-**Kiểm chứng:** docs [`reference/tools-ecosystem`](../upstream/1.0.1/docs/reference/tools-ecosystem.md) · lab [20](../labs/20-builtin-tools/) bước A–F · chương [10](10-bao-mat.md) (rủi ro và cách siết).
+Agent ở namespace khác (ví dụ `team-a`) gắn kho này phải ghi namespace khi gọi tên: `{kind: RemoteMCPServer, name: kagent-tool-server, namespace: kagent}`. Mặc định kho chỉ nhận tham chiếu cùng namespace — Agent báo `ResolvedRefs=False … resolve RemoteMCPServer "kagent/kagent-tool-server": reference from namespace "team-a" denied by allowedNamespaces`. Mở bằng Helm value `kagent-tools.remoteMCPServer.allowedNamespaces` (ví dụ `from: All`); không cần quyền đọc Secret vì kho không dùng credential. Mở cho namespace khác là cho đội đó dùng **quyền của kho** ([chương 10](10-bao-mat.md#nhieu-doi)).
+
+**Bằng chứng:** ✅ lab 10, 20 — 126 tool và cách chia nhóm; ✅ lab 20 — 46 tool ghi; `can-i '*' '*'` = yes; agent có `shell` liệt kê Secret mọi namespace, xoá được Deployment; ba cách thu hẹp cho đúng các con số trong bảng; `lab20-sre` chỉ đọc; trễ 70–272 s; tool đã bỏ vẫn `Ready=True`; ✅ lab 51 — tham chiếu từ `team-a` bị `denied by allowedNamespaces`; mở bằng `kagent-tools.remoteMCPServer.allowedNamespaces.from=All` thì model của agent `team-a` nhận được tool `k8s_get_resources`.
+
+**Kiểm chứng:** docs [`reference/tools-ecosystem`](../upstream/1.0.1/docs/reference/tools-ecosystem.md) , [`#reach-kagent-tool-server-from-another-namespace`](../upstream/1.0.1/docs/reference/tools-ecosystem.md#reach-kagent-tool-server-from-another-namespace) · lab [20](../labs/20-builtin-tools/) bước A–F, [51](../labs/51-multi-namespace/) bước E, F · chương [10](10-bao-mat.md) (rủi ro và cách siết).
 
 ---
 

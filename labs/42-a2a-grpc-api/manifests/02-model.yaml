@@ -1,0 +1,23 @@
+# ModelConfig trỏ tới mock LLM trong cluster (provider OpenAI + openAI.baseUrl) và Secret chứa key GIẢ.
+# Egress gateway thay placeholder trong request của agent bằng key này — mock ghi lại để kiểm.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: lab42-mock-key
+  namespace: kagent
+stringData:
+  OPENAI_API_KEY: lab42-khong-phai-key-that
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: lab42-mock
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: mock-model-1
+  apiKeySecret: lab42-mock-key
+  apiKeySecretKey: OPENAI_API_KEY
+  stream: true
+  openAI:
+    baseUrl: http://mock-llm.lab42.svc.cluster.local:8080/v1

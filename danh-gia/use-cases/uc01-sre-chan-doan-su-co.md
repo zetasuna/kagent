@@ -43,8 +43,8 @@ TL-01, TL-02, TL-03, TL-06, TL-10, AG-05, RT-01, IF-01, IF-04, OB-01, SC-01, SC-
 
 - [x] `--read-only` + `rbac.readOnly` thật sự chặn ghi — lab 20 ✅: `--read-only` bỏ tool ghi (80 tool); `rbac.readOnly` làm xoá và đọc Secret thất bại (`exit status 1`, không kèm `Forbidden`)
 - [x] Gây CrashLoopBackOff giả, xem agent (Gemini) chẩn đoán đúng không — lab 20 ✅: `gemini-3.5-flash-lite` đọc log, ra đúng thiếu `DB_HOST` trong một lượt, kể cả khi tool server chỉ đọc; lab 22 (subagent) còn chờ
-- [ ] Luồng duyệt tool ghi trên UI — lab 40 (lab 24 ✅ qua A2A/gRPC: duyệt/từ chối chạy, Actor suspend trong lúc chờ người; CLI chỉ dừng ở bước chờ, không duyệt được)
-- [ ] Gọi API với `X-User-Id` tuỳ ý khi `insecure` — lab 50
+- [ ] Luồng duyệt tool ghi trên UI — lab 40 (phần trình duyệt viết sẵn, chưa chạy; lab 24 ✅ qua A2A/gRPC: duyệt/từ chối chạy, Actor suspend trong lúc chờ người; CLI chỉ dừng ở bước chờ, không duyệt được; lab 43 ✅ qua MCP: elicitation `accept`/`decline`)
+- [x] Gọi API với `X-User-Id` tuỳ ý khi `insecure` — lab 40–43 ✅: danh tính tự khai được qua CLI (`--user-id`), gRPC, MCP và cả giao diện web (nginx không xoá `X-User-Id`); người không có RBAC sửa được AgentTemplate, tạo/xoá SandboxTemplate, thấy mọi namespace và Actor của người khác — nhưng không đọc được Session/Sandbox của người khác (`NotFound`). Chế độ xác thực thật: lab 50
 - [ ] Trace thấy đủ chuỗi tool call — lab 52
 - [x] Độ trễ mỗi lượt, kể cả khi Actor phải resume — lab 30 ✅: restore p50 160–170 ms, p95 184 ms (49 lượt), nhỏ so với thời gian của model (vài giây); lab 35: sang node khác vẫn ~0,2 s nếu node có image
 

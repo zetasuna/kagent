@@ -45,12 +45,12 @@ TL-14, TL-11, TL-10, SE-04, OP-04, TL-01, TL-02, OB-05, SE-02.
 ## Cần kiểm chứng
 
 - [x] Tạo schedule bằng gRPC, xem lịch sử execution — lab 28 ✅: schedule nằm trong database (không có CRD, không GitOps được); mỗi execution một Session riêng và Session **còn lại** sau khi chạy (phải tự dọn); `request_id` chống chạy trùng
-- [ ] Tạo schedule và xem lịch sử trên UI — lab 40
+- [ ] Tạo schedule và xem lịch sử trên UI — lab 40 (phần trình duyệt chưa chạy)
 - [x] Tắt controller qua một mốc giờ: lần đó bị bỏ qua và không chạy bù — lab 28 ✅: tắt 3 phút → 4 mốc bị bỏ qua, chạy tiếp từ mốc sau, không chạy bù (lab 54 còn chờ)
 - [x] Kill Actor giữa chừng (xoá cưỡng bức pod Worker): execution có kẹt RUNNING không; hồi phục bằng `RevertSession` — lab 28 ✅: Actor `CRASHED`, execution **kẹt `RUNNING`** quá hạn (lỗi còn ở 1.0.1); `RevertSession` đưa Session về `READY`
 - [x] Schema báo cáo với Gemini: các ràng buộc `gemini-*` — lab 25 ✅: mỗi property đúng một `type`, mảng phải có `items`, không `anyOf`; câu trả lời sai schema làm task `FAILED` nhưng vẫn nằm trong lịch sử Session (qua `set_model_response`)
 - [ ] Execution khi provider trả 503: có ghi `FAILED` với lý do rõ ràng không — lab 28 (không gây 503 chủ động được; vòng chạy 30/11 không gặp)
-- [ ] Push tới webhook trong cluster, có ký — lab 42
+- [ ] Push tới webhook trong cluster, có ký — lab 42 mới kiểm phần mặc định: URL `http://` bị từ chối lúc đăng ký, URL trỏ IP nội bộ đăng ký được nhưng bị chặn lúc giao (log `push delivery attempt failed`), thử lại gấp đôi và dừng khi xoá Session, không ký (`jwks` 404). Giao thật vào webhook trong cluster + ký cần đổi Helm values — chưa làm
 
 ## Kết luận
 

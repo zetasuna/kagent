@@ -1,0 +1,11 @@
+# AgentTemplate tạo bằng CLI `kagent apply` (lab 41) — lab không gọi model.
+apiVersion: api.kagent.dev/v1alpha3
+kind: AgentTemplate
+metadata:
+  name: lab41-template
+  namespace: kagent
+spec:
+  description: Tro ly thu nghiem CLI cua lab 41
+  modelConfig:
+    name: default-model-config
+  systemPrompt: You are a concise assistant for lab 41.

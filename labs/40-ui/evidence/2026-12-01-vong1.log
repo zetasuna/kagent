@@ -1,0 +1,268 @@
+# Lab 40 — vong1 (2026-12-01), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-12-01 16:53:05 · labs/40-ui/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 45] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 49] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ export PATH=$PWD/.runs/grpcurl:$PATH
+[exit=0  0.0s]
+$ M=labs/40-ui/manifests
+[exit=0  0.0s]
+$ M42=labs/42-a2a-grpc-api/manifests
+[exit=0  0.0s]
+$ B=.runs/lab40; mkdir -p $B
+[exit=0  0.0s]
+$ C=oci://ghcr.io/kagent-dev/kagent/helm/kagent
+[exit=0  0.0s]
+$ U=http://localhost:8082
+[exit=0  0.0s]
+$ printf '\x00\x00\x00\x00\x00' >| $B/rong.bin
+[exit=0  0.0s]
+$ # gw <Service/Method> [header...]: gọi API của controller qua UI bằng gRPC-web (đúng cách trình duyệt gọi), message rỗng; in các chuỗi đọc được
+$ gw() { local m=$1; shift; curl -s -X POST $U/api/kagent.api.v1.$m -H 'Content-Type: application/grpc-web+proto' -H 'X-Grpc-Web: 1' "$@" --data-binary @$B/rong.bin | strings -n 3 | tr '\n' ' '; echo; }
+[exit=0  0.0s]
+
+########## [khoi 3, dong 66] A — Mock LLM và agent
+$ kubectl create namespace lab42 --dry-run=client -o yaml | kubectl apply -f -
+namespace/lab42 created
+[exit=0  0.1s]
+$ kubectl -n lab42 create configmap mock-llm --from-file=labs/42-a2a-grpc-api/mock-llm.py --dry-run=client -o yaml | kubectl apply -f -
+configmap/mock-llm created
+[exit=0  0.1s]
+$ kubectl apply -f $M42/01-mock-llm.yaml -f $M42/02-model.yaml
+deployment.apps/mock-llm created
+service/mock-llm created
+secret/lab42-mock-key created
+modelconfig.api.kagent.dev/lab42-mock created
+[exit=0  0.2s]
+$ kubectl -n lab42 rollout status deploy/mock-llm --timeout=180s
+Waiting for deployment "mock-llm" rollout to finish: 0 of 1 updated replicas are available...
+deployment "mock-llm" successfully rolled out
+[exit=0  1.2s]
+$ kubectl apply -f $M/01-agent.yaml
+agent.api.kagent.dev/lab40-agent created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab40-agent --timeout=300s
+agent.api.kagent.dev/lab40-agent condition met
+[exit=0  8.3s]
+
+########## [khoi 4, dong 79] B — UI gồm những gì
+$ kubectl -n kagent get svc kagent-ui
+NAME        TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)    AGE
+kagent-ui   ClusterIP   10.105.86.132   <none>        8080/TCP   38h
+[exit=0  0.0s]
+$ kubectl -n kagent get deploy kagent-ui -o json | jq -c '{containers: [.spec.template.spec.containers[] | {name, image, ports: [.ports[]?.containerPort]}], configmap: [.spec.template.spec.volumes[]? | .configMap.name // empty]}'
+{"containers":[{"name":"ui","image":"ghcr.io/kagent-dev/kagent/ui:1.0.1","ports":[8080]}],"configmap":["kagent-ui-config"]}
+[exit=0  0.0s]
+$ kubectl -n kagent get cm kagent-ui-config -o jsonpath='{.data.nginx\.conf}' | grep -E '^\s*(location|proxy_pass|client_max_body_size|server [a-z])' | sed 's/^ *//'
+client_max_body_size 20m;
+server kagent-controller.kagent.svc.cluster.local:8083;
+location /health {
+location = /env-config.js {
+location = /.well-known/jwks.json {
+proxy_pass http://kagent_backend/.well-known/jwks.json;
+location /a2a/ {
+proxy_pass http://kagent_backend/a2a/;
+location = /mcp {
+proxy_pass http://kagent_backend/mcp;
+location /api/ {
+proxy_pass http://kagent_backend/api/;
+location = /mockServiceWorker.js {
+location /assets/ {
+location = /index.html {
+location / {
+[exit=0  0.0s]
+$ kubectl -n kagent get cm kagent-ui-config -o jsonpath='{.data.nginx\.conf}' | grep -c 'proxy_set_header x-auth-request-user ""'
+3
+[exit=0  0.0s]
+
+########## [khoi 5, dong 94] C — UI qua port-forward
+$ kubectl -n kagent port-forward svc/kagent-ui 8082:8080 >/dev/null 2>&1 &
+[exit=0  0.0s]
+$ sleep 3
+[exit=0  3.0s]
+$ curl -s -o /dev/null -w 'GET / -> %{http_code} %{content_type}\n' $U/
+GET / -> 200 text/html
+[exit=0  0.0s]
+$ curl -s $U/ | grep -o -E '<base[^>]*>|<title>[^<]*</title>|src="[^"]*"'
+<base href="/" />
+<title>kagent</title>
+src="./assets/index-D-pPbymt.js"
+src="env-config.js"
+[exit=0  0.0s]
+$ curl -s $U/health; echo
+OK
+[exit=0  0.0s]
+$ curl -s $U/env-config.js
+window.environmentVariables = {
+  "API_BASE_URL": "/api",
+  "SSO_REDIRECT_PATH": "/oauth2/start",
+  "STREAM_TIMEOUT_MS": "1800000",
+  "BASE_PATH": "",
+  "ENABLE_MOCK_UI": "false"
+};
+[exit=0  0.0s]
+$ curl -s -o /dev/null -w 'GET /config.json -> %{http_code} %{content_type}\n' $U/config.json
+GET /config.json -> 200 text/html
+[exit=0  0.0s]
+
+########## [khoi 6, dong 112] D — Trình duyệt gọi controller bằng gì
+$ gw SystemService/GetVersion
+1.0.1 558e3d7 2026-11-12 grpc-status: 0 
+[exit=0  0.0s]
+$ gw SystemService/GetCurrentUser
+sub admin@kagent.dev grpc-status: 0 
+[exit=0  0.0s]
+$ gw SystemService/GetCurrentUser -H 'X-User-Id: khach@example.com'
+sub khach@example.com grpc-status: 0 
+[exit=0  0.0s]
+$ curl -s -X POST $U/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}' | sed -n 's/^data: //p' | jq -c '.result.serverInfo'
+{"name":"kagent","version":"1.0.1"}
+[exit=0  0.0s]
+$ curl -s -o /dev/null -w 'POST /a2a/kagent/lab40-agent -> %{http_code}, %{size_download} byte\n' -X POST $U/a2a/kagent/lab40-agent -H 'Content-Type: application/json' -H 'A2A-Version: 1.0' -d '{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"messageId":"m1","role":"ROLE_USER","parts":[{"text":"x"}]}}}'
+POST /a2a/kagent/lab40-agent -> 200, 0 byte
+[exit=0  0.0s]
+$ curl -s -o /dev/null -w 'GET /agents/kagent/lab40-agent/.well-known/agent-card.json -> %{http_code} %{content_type}\n' $U/agents/kagent/lab40-agent/.well-known/agent-card.json
+GET /agents/kagent/lab40-agent/.well-known/agent-card.json -> 200 text/html
+[exit=0  0.0s]
+
+########## [khoi 7, dong 130] E — Giới hạn kích thước request
+$ python3 -c "import struct,sys; n=int(sys.argv[1]); sys.stdout.buffer.write(b'\x00' + struct.pack('>I', n) + b'x' * n)" 17825792 >| $B/17mib.bin
+[exit=0  0.0s]
+$ python3 -c "import struct,sys; n=int(sys.argv[1]); sys.stdout.buffer.write(b'\x00' + struct.pack('>I', n) + b'x' * n)" 21000000 >| $B/21mb.bin
+[exit=0  0.1s]
+$ for f in 17mib 21mb; do curl -s -D $B/h.txt -o $B/o.txt -X POST $U/api/kagent.api.v1.SystemService/GetVersion -H 'Content-Type: application/grpc-web+proto' -H 'X-Grpc-Web: 1' --data-binary @$B/$f.bin; echo "$f: $(grep -i -E '^(HTTP/1.1 [0-9]{3} [A-Z]|grpc-status|grpc-message)' $B/h.txt | tr -d '\r' | tr '\n' ' ')"; done
+17mib: HTTP/1.1 100 Continue HTTP/1.1 200 OK Grpc-Message: grpc: received message larger than max (17825792 vs. 16777216) Grpc-Status: 8 
+21mb: HTTP/1.1 413 Request Entity Too Large 
+[exit=0  0.2s]
+
+########## [khoi 8, dong 142] F — File đính kèm tới model ra sao
+$ printf 'noi dung file: 42\n' | base64 -w0 >| $B/ghi-chu.b64
+[exit=0  0.0s]
+$ printf '%%PDF-1.4\n%%EOF\n' | base64 -w0 >| $B/bao-cao.b64
+[exit=0  0.0s]
+$ printf '   \n' | base64 -w0 >| $B/trong.b64
+[exit=0  0.0s]
+$ python3 -c "print('a' * 210000, end='')" | base64 -w0 >| $B/dai.b64
+[exit=0  0.0s]
+$ printf '\x89PNG\r\n\x1a\n' | base64 -w0 >| $B/anh.b64
+[exit=0  0.0s]
+$ # gui <chữ> <tên file .b64 trong $B> <tên hiển thị> <mediaType>: gửi chữ + một file; in câu trả lời (mock phản chiếu) và tin cuối model nhận
+$ gui() { jq -nc --arg t "$1" --rawfile d "$B/$2.b64" --arg f "$3" --arg mt "$4" --arg m "$(uuidgen)" '{tenant: "kagent/lab40-agent", message: {messageId: $m, role: "ROLE_USER", parts: [{text: $t}, {raw: $d, filename: $f, mediaType: $mt}]}}' >| $B/req.json; grpcurl -plaintext -H 'A2A-Version: 1.0' -d @ localhost:8083 lf.a2a.v1.A2AService/SendMessage < $B/req.json | jq -c '.task | {state: .status.state, tra_loi: ([.artifacts[]?.parts[]?.text] | join("") | .[0:120])}'; kubectl -n lab42 logs deploy/mock-llm --since=30s | grep '"loai": "chat"' | tail -1 | jq -c '{phan_tin_cuoi, dai_tin_cuoi, duoi_tin_cuoi}'; }
+[exit=0  0.0s]
+$ gui "doc file nay" ghi-chu ghi-chu.md text/markdown
+{"state":"TASK_STATE_COMPLETED","tra_loi":"mock tra loi #1: doc file nay\nContents of uploaded file \"ghi-chu.md\":\n\nnoi dung file: 42\n"}
+{"phan_tin_cuoi":["chuoi"],"dai_tin_cuoi":72,"duoi_tin_cuoi":"\nContents of uploaded file \"ghi-chu.md\":\n\nnoi dung file: 42\n"}
+[exit=0  1.5s]
+$ gui "file pdf" bao-cao bao-cao.pdf application/pdf
+{"state":"TASK_STATE_COMPLETED","tra_loi":"mock tra loi #1: file pdf\n[Uploaded file \"bao-cao.pdf\" (application/pdf) could not be read as text.]"}
+{"phan_tin_cuoi":["chuoi"],"dai_tin_cuoi":83,"duoi_tin_cuoi":" \"bao-cao.pdf\" (application/pdf) could not be read as text.]"}
+[exit=0  1.5s]
+$ gui "file rong" trong trong.txt text/plain
+{"state":"TASK_STATE_COMPLETED","tra_loi":"mock tra loi #1: file rong\n[Uploaded file \"trong.txt\" (text/plain) contained no extractable text.]"}
+{"phan_tin_cuoi":["chuoi"],"dai_tin_cuoi":81,"duoi_tin_cuoi":"ile \"trong.txt\" (text/plain) contained no extractable text.]"}
+[exit=0  1.5s]
+$ gui "file dai" dai dai.txt text/plain
+{"state":"TASK_STATE_COMPLETED","tra_loi":"mock tra loi #1: file dai\nContents of uploaded file \"dai.txt\":\n\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"phan_tin_cuoi":["chuoi"],"dai_tin_cuoi":200060,"duoi_tin_cuoi":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n[truncated]"}
+[exit=0  1.4s]
+$ gui "xem anh" anh anh.png image/png
+{"state":"TASK_STATE_COMPLETED","tra_loi":"mock tra loi #1: xem anh "}
+{"phan_tin_cuoi":["text","image_url"],"dai_tin_cuoi":8,"duoi_tin_cuoi":"xem anh "}
+[exit=0  1.1s]
+$ jq -nc --arg m "$(uuidgen)" '{tenant: "kagent/lab40-agent", message: {messageId: $m, role: "ROLE_USER", parts: [{text: "doc link"}, {url: "https://example.com/q3-report.pdf", filename: "q3-report.pdf", mediaType: "application/pdf"}]}}' | grpcurl -plaintext -H 'A2A-Version: 1.0' -d @ localhost:8083 lf.a2a.v1.A2AService/SendMessage | jq -c '.task | {state: .status.state, tra_loi: [.artifacts[]?.parts[]?.text]}'
+{"state":"TASK_STATE_COMPLETED","tra_loi":["mock tra loi #1: doc link\nhttps://example.com/q3-report.pdf"]}
+[exit=0  0.8s]
+
+########## [khoi 9, dong 170] G — `ui.basePath`: phục vụ UI dưới sub-path
+$ helm template kagent $C --version 1.0.1 -n kagent --set ui.basePath=/ui 2>/dev/null | grep -E 'KAGENT_UI_BASE_PATH|rewrite \^/ui'
+  KAGENT_UI_BASE_PATH: "/ui"
+            rewrite ^/ui$ / last;
+            rewrite ^/ui(/.*)$ $1 last;
+[exit=0  1.6s]
+$ for v in /api /a2a/x /health /env-config.js /mockServiceWorker.js ui /x/../y /assets2 /ui/; do helm template kagent $C --version 1.0.1 -n kagent --set ui.basePath=$v >| $B/r.yaml 2>| $B/r.err && echo "$v -> render duoc" || echo "$v -> $(grep -o 'ui.basePath [a-z].*' $B/r.err)"; done
+/api -> ui.basePath cannot start with a path nginx serves, such as /api or /assets
+/a2a/x -> ui.basePath cannot start with a path nginx serves, such as /api or /assets
+/health -> ui.basePath cannot start with a path nginx serves, such as /api or /assets
+/env-config.js -> ui.basePath cannot start with a path nginx serves, such as /api or /assets
+/mockServiceWorker.js -> ui.basePath cannot start with a path nginx serves, such as /api or /assets
+ui -> ui.basePath must be a path like /ui
+/x/../y -> ui.basePath must be a path like /ui
+/assets2 -> render duoc
+/ui/ -> render duoc
+[exit=0  14.1s]
+
+########## [khoi 10, dong 183] H — `ui.httpRoute`: phơi UI qua Gateway API
+$ helm template kagent $C --version 1.0.1 -n kagent --set ui.httpRoute.enabled=true >| $B/r.yaml 2>| $B/r.err; echo "khong co parentRefs -> exit $?"; awk '/kind: HTTPRoute/{f=1} f&&/^---/{exit} f' $B/r.yaml | sed -n '/^spec:/,$p'
+khong co parentRefs -> exit 0
+spec:
+  rules:
+
+[exit=0  1.6s]
+$ helm template kagent $C --version 1.0.1 -n kagent --set ui.httpRoute.enabled=true --set 'ui.httpRoute.parentRefs[0].name=gw' --set 'ui.httpRoute.hostnames[0]=kagent.example.com' 2>/dev/null | awk '/kind: HTTPRoute/{f=1} f&&/^---/{exit} f' | sed -n '/^spec:/,$p'
+spec:
+  parentRefs:
+    - name: gw
+  hostnames:
+    - kagent.example.com
+  rules:
+
+[exit=0  1.6s]
+$ helm template kagent $C --version 1.0.1 -n kagent --set ui.httpRoute.enabled=true --set 'ui.httpRoute.parentRefs[0].name=gw' --set 'ui.httpRoute.rules[0].matches[0].path.type=PathPrefix' --set 'ui.httpRoute.rules[0].matches[0].path.value=/' 2>/dev/null | awk '/kind: HTTPRoute/{f=1} f&&/^---/{exit} f' | sed -n '/^spec:/,$p'
+spec:
+  parentRefs:
+    - name: gw
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: kagent-ui
+          port: 8080
+          weight: 1
+      matches:
+        - path:
+            type: PathPrefix
+            value: /
+
+[exit=0  1.7s]
+$ kubectl api-resources | grep -c -i httproutes || true
+0
+[exit=0  0.1s]
+
+########## [khoi 11, dong 197] H — `ui.httpRoute`: phơi UI qua Gateway API
+$ pkill -f 'port-forward svc/kagent-u[i] 8082'
+[exit=0  0.0s]
+
+########## [khoi 12, dong 205] I — Xem bằng trình duyệt (chưa chạy)  -> BO QUA (Terminal 3 / UI)
+
+########## [khoi 13, dong 248] Dọn dẹp
+$ for s in $(kagent agent session list -o json | jq -r '.sessions[]? | select(.agent.ref.name == "lab40-agent") | .id'); do for i in 1 2 3 4 5; do kagent agent session delete $s --force >/dev/null 2>&1 && break; sleep 2; done; done
+[exit=0  1.2s]
+$ kagent agent session list
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ kubectl delete -f $M/01-agent.yaml --ignore-not-found
+agent.api.kagent.dev "lab40-agent" deleted from kagent namespace
+[exit=0  0.1s]
+$ # Mock LLM và ModelConfig của lab 42 — bỏ hai lệnh sau nếu còn chạy lab 42, 43 hoặc 44
+$ kubectl delete -f $M42/02-model.yaml --ignore-not-found
+secret "lab42-mock-key" deleted from kagent namespace
+modelconfig.api.kagent.dev "lab42-mock" deleted from kagent namespace
+[exit=0  0.1s]
+$ kubectl delete namespace lab42 --ignore-not-found
+namespace "lab42" deleted
+[exit=0  5.7s]
+$ pkill -f 'port-forward svc/kagent-u[i] 8082' || true
+[exit=0  0.0s]
+$ rm -rf $B
+[exit=0  0.0s]
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-12-01 16:53:58

@@ -1,0 +1,492 @@
+# Lab 42 — vong2 (2026-12-01), kagent 1.0.1 / Substrate 1.0.0
+# Chạy bằng scripts/lab-check.py: trích nguyên văn mọi khối ```bash của README, tuần tự trong một phiên zsh -i
+# (rc của người dùng); mỗi lệnh: "$ lệnh" → output → [exit=mã thời gian].
+
+=== lab-check: 2026-12-01 14:46:14 · labs/42-a2a-grpc-api/README.md · zsh 5.9.2 · noclobber=on extendedglob=on · PWD=/home/nam/kagent
+
+########## [khoi 1, dong 66] Chuẩn bị  -> port-forward chay nen (Terminal 1)
+
+########## [khoi 2, dong 70] Chuẩn bị
+$ cd ~/kagent
+[exit=0  0.0s]
+$ export PATH=$PWD/.runs/grpcurl:$PATH
+[exit=0  0.0s]
+$ M=labs/42-a2a-grpc-api/manifests
+[exit=0  0.0s]
+$ B=.runs/lab42; mkdir -p $B
+[exit=0  0.0s]
+$ A=kagent/lab42-agent
+[exit=0  0.0s]
+$ HITL=https://kagent.dev/extensions/hitl/v1
+[exit=0  0.0s]
+$ USAGE=https://kagent.dev/extensions/usage/v1
+[exit=0  0.0s]
+$ # a2a <method> <json> [header...]: gọi lf.a2a.v1.A2AService qua gRPC, luôn kèm A2A-Version: 1.0
+$ a2a() { local m=$1 d=$2; shift 2; grpcurl -plaintext -H 'A2A-Version: 1.0' "$@" -d "$d" localhost:8083 lf.a2a.v1.A2AService/$m; }
+[exit=0  0.0s]
+$ # tin <chữ> [contextId]: JSON của một tin nhắn gửi lab42-agent
+$ tin() { jq -nc --arg a "$A" --arg t "$1" --arg c "${2:-}" --arg m "$(uuidgen)" '{tenant: $a, message: ({messageId: $m, role: "ROLE_USER", parts: [{text: $t}]} + (if $c != "" then {contextId: $c} else {} end))}'; }
+[exit=0  0.0s]
+$ # mock [khoảng thời gian]: các lần gọi model mà mock LLM nhận (mặc định 2 phút gần nhất)
+$ mock() { kubectl -n lab42 logs deploy/mock-llm --since=${1:-2m} | grep '"loai": "chat"' | jq -c '{tu, stream, auth, lich_su, tra}'; }
+[exit=0  0.0s]
+$ del() { for i in 1 2 3 4 5; do kagent agent session delete "$1" --force >/dev/null 2>&1 && return 0; sleep 2; done; echo "khong xoa duoc session $1"; }
+[exit=0  0.0s]
+
+########## [khoi 3, dong 93] A — Dựng mock LLM, ModelConfig và agent
+$ kubectl create namespace lab42 --dry-run=client -o yaml | kubectl apply -f -
+namespace/lab42 created
+[exit=0  0.1s]
+$ kubectl -n lab42 create configmap mock-llm --from-file=labs/42-a2a-grpc-api/mock-llm.py --dry-run=client -o yaml | kubectl apply -f -
+configmap/mock-llm created
+[exit=0  0.1s]
+$ kubectl apply -f $M/01-mock-llm.yaml
+deployment.apps/mock-llm created
+service/mock-llm created
+[exit=0  0.1s]
+$ kubectl -n lab42 rollout status deploy/mock-llm --timeout=180s
+Waiting for deployment "mock-llm" rollout to finish: 0 of 1 updated replicas are available...
+deployment "mock-llm" successfully rolled out
+[exit=0  1.6s]
+$ kubectl apply -f $M/02-model.yaml -f $M/03-agent.yaml
+secret/lab42-mock-key created
+modelconfig.api.kagent.dev/lab42-mock created
+agenttemplate.api.kagent.dev/lab42-template created
+agent.api.kagent.dev/lab42-agent created
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready agents.api.kagent.dev/lab42-agent --timeout=300s
+agent.api.kagent.dev/lab42-agent condition met
+[exit=0  18.1s]
+$ kubectl -n kagent get modelconfigs.api.kagent.dev lab42-mock -o json | jq -c '[.status.conditions[] | {type, status}]'
+[{"type":"Accepted","status":"True"},{"type":"ResolvedRefs","status":"True"}]
+[exit=0  0.1s]
+$ kubectl -n lab42 logs deploy/mock-llm | head -1
+{"loai": "khoi-dong", "cong": 8080, "python": "3.13.18", "t": "07:46:18"}
+[exit=0  0.1s]
+
+########## [khoi 4, dong 108] B — Agent card
+$ a2a GetExtendedAgentCard '{"tenant":"'$A'"}' | jq -c '{name, description, interfaces: [.supportedInterfaces[] | {protocolBinding, url, tenant}], capabilities}'
+{"name":"lab42_agent","description":"Trợ lý mock của lab 42 — không gọi model thật","interfaces":[{"protocolBinding":"JSONRPC","url":"http://kagent-controller.kagent.svc.cluster.local:8083/agents/kagent/lab42-agent","tenant":null},{"protocolBinding":"GRPC","url":"http://kagent-controller.kagent.svc.cluster.local:8083","tenant":"kagent/lab42-agent"}],"capabilities":{"streaming":true,"pushNotifications":true,"extensions":[{"uri":"https://kagent.dev/extensions/hitl/v1","description":"Human approval and user input","params":{}},{"uri":"https://kagent.dev/extensions/usage/v1","description":"Task-lifetime token usage","params":{}}],"extendedAgentCard":true}}
+[exit=0  0.0s]
+$ curl -s http://localhost:8083/agents/kagent/lab42-agent/.well-known/agent-card.json | jq -c '{name, skills}'
+{"name":"lab42_agent","skills":[]}
+[exit=0  0.0s]
+$ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8083/agents/kagent/khong-co/.well-known/agent-card.json
+404
+[exit=0  0.0s]
+$ grpcurl -plaintext -d '{"tenant":"'$A'"}' localhost:8083 lf.a2a.v1.A2AService/GetExtendedAgentCard
+ERROR:
+  Code: FailedPrecondition
+  Message: this version is not supported: requested "0.3", served "1.0"
+  Details:
+  1)	{
+    	  "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+    	  "domain": "a2a-protocol.org",
+    	  "reason": "VERSION_NOT_SUPPORTED"
+    	}
+[exit=73  0.0s]
+
+########## [khoi 5, dong 123] C — Gửi tin qua gRPC: Session, artifact, và model thấy gì
+$ R=$(a2a SendMessage "$(tin 'xin chao mock')")
+[exit=0  1.1s]
+$ printf '%s' "$R" | jq -c '.task | {id, contextId, state: .status.state, tra_loi: [.artifacts[]?.parts[]?.text], status_text: .status.message}'
+{"id":"01a23091-e888-7ec7-aee9-d0b9d37dd6d7","contextId":"01a23091-e76d-7713-892c-0914c0188e47","state":"TASK_STATE_COMPLETED","tra_loi":["mock tra loi #1: xin chao mock"],"status_text":null}
+[exit=0  0.0s]
+$ T1=$(printf '%s' "$R" | jq -r .task.id); C1=$(printf '%s' "$R" | jq -r .task.contextId)
+[exit=0  0.0s]
+$ a2a SendMessage "$(tin 'luot hai' $C1)" | jq -c '.task | {cung_session: (.contextId == "'$C1'"), tra_loi: [.artifacts[]?.parts[]?.text]}'
+{"cung_session":true,"tra_loi":["mock tra loi #3: luot hai"]}
+[exit=0  1.1s]
+$ kagent agent session get $C1 -o json | jq -c '.session | {id, agent: .agent.ref.name}'
+{"id":"01a23091-e76d-7713-892c-0914c0188e47","agent":"lab42-agent"}
+[exit=0  0.1s]
+$ a2a GetTask '{"tenant":"'$A'","id":"'$T1'"}' | jq -c '{id, state: .status.state, tra_loi: [.artifacts[]?.parts[]?.text], history: [.history[].role]}'
+{"id":"01a23091-e888-7ec7-aee9-d0b9d37dd6d7","state":"TASK_STATE_COMPLETED","tra_loi":["mock tra loi #1: xin chao mock"],"history":["ROLE_USER"]}
+[exit=0  0.0s]
+$ kubectl -n lab42 logs deploy/mock-llm | grep '"loai": "chat"' | head -1 | jq -c '{model, stream, system, tools}'
+{"model":"mock-model-1","stream":true,"system":"You are the lab 42 mock assistant.\n\nYou are an agent. Your i","tools":["read_file","write_file","edit_file","list_files","grep_file","bash","ask_user"]}
+[exit=0  0.1s]
+$ mock
+{"tu":"10.244.1.185","stream":true,"auth":"key-gia","lich_su":["user: xin chao mock"],"tra":"text"}
+{"tu":"10.244.1.185","stream":true,"auth":"key-gia","lich_su":["user: xin chao mock","user: mock tra loi #1: xin chao mock","user: luot hai"],"tra":"text"}
+[exit=0  0.1s]
+$ IP=$(kubectl -n lab42 logs deploy/mock-llm | grep '"loai": "chat"' | tail -1 | jq -r .tu); kubectl get pods -A -o wide | grep -w "$IP" | awk '{print $1, $2}'
+ate-system atenet-egress-787d98dc77-8lh2m
+[exit=0  0.1s]
+
+########## [khoi 6, dong 145] D — A2A qua HTTP JSON-RPC
+$ U=http://localhost:8083/agents/kagent/lab42-agent
+[exit=0  0.0s]
+$ rpc() { curl -s $U -H 'Content-Type: application/json' -H 'A2A-Version: 1.0' -d "$(jq -nc --arg m "$1" --argjson p "$2" '{jsonrpc: "2.0", id: 1, method: $m, params: $p}')"; }
+[exit=0  0.0s]
+$ rpc SendMessage "$(tin 'qua JSON-RPC')" | jq -c '{error, state: .result.task.status.state, tra_loi: [.result.task.artifacts[]?.parts[]?.text]}'
+{"error":null,"state":"TASK_STATE_COMPLETED","tra_loi":["mock tra loi #1: qua JSON-RPC"]}
+[exit=0  0.8s]
+$ rpc GetTask '{"id":"'$T1'"}' | jq -c '{error, state: .result.status.state}'
+{"error":null,"state":"TASK_STATE_COMPLETED"}
+[exit=0  0.0s]
+$ rpc message/send "$(tin 'ten phuong thuc cua A2A 0.3')" | jq -c '.error | {code, message}'
+{"code":-32601,"message":"method not found"}
+[exit=0  0.0s]
+$ rpc SendMessage "$(tin 'sai tenant' | jq -c '.tenant = "kagent/khong-khop"')" | jq -c '.error | {code, message}'
+{"code":-32600,"message":"tenant does not match the Agent URL"}
+[exit=0  0.0s]
+$ curl -s $U -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"GetTask","params":{"id":"'$T1'"}}' | jq -c '.error | {code, message}'
+{"code":-32009,"message":"this version is not supported: requested \"0.3\", served \"1.0\""}
+[exit=0  0.0s]
+$ curl -sN $U -H 'Content-Type: application/json' -H 'A2A-Version: 1.0' -d "$(jq -nc --argjson p "$(tin 'stream qua HTTP')" '{jsonrpc: "2.0", id: 2, method: "SendStreamingMessage", params: $p}')" | grep '^data:' | sed 's/^data: //' | jq -c '.result | {task: (.task.status.state // null), st: (.statusUpdate.status.state // null), manh: (.artifactUpdate.artifact.parts[0].text // null)} | del(..|nulls)'
+{"task":"TASK_STATE_SUBMITTED"}
+{"task":"TASK_STATE_SUBMITTED"}
+{"st":"TASK_STATE_WORKING"}
+{"manh":"mock tra loi "}
+{"manh":"#1: stream qua "}
+{"manh":"HTTP"}
+{"manh":"mock tra loi #1: stream qua HTTP"}
+{"task":"TASK_STATE_COMPLETED"}
+[exit=0  1.1s]
+
+########## [khoi 7, dong 164] E — Stream qua gRPC
+$ a2a SendStreamingMessage "$(tin 'dem mot hai ba bon nam sau bay tam' $C1)" | jq -c '{task: (.task.status.state // null), st: (.statusUpdate.status.state // null), manh: (.artifactUpdate | if . then {id: .artifact.artifactId[-6:], text: .artifact.parts[0].text, append, lastChunk} else null end)} | del(..|nulls)'
+{"task":"TASK_STATE_SUBMITTED"}
+{"task":"TASK_STATE_SUBMITTED"}
+{"st":"TASK_STATE_WORKING"}
+{"manh":{"id":"e5e793","text":"mock tra loi "}}
+{"manh":{"id":"e5e793","text":"#5: dem mot ","append":true}}
+{"manh":{"id":"e5e793","text":"hai ba bon ","append":true}}
+{"manh":{"id":"e5e793","text":"nam sau bay ","append":true}}
+{"manh":{"id":"e5e793","text":"tam","append":true}}
+{"manh":{"id":"e5e793","text":"mock tra loi #5: dem mot hai ba bon nam sau bay tam","lastChunk":true}}
+{"task":"TASK_STATE_COMPLETED"}
+[exit=0  1.6s]
+
+########## [khoi 8, dong 172] F — Liệt kê và đọc task
+$ a2a ListTasks '{"tenant":"'$A'","contextId":"'$C1'"}' | jq -c '{so_task: (.tasks|length), totalSize, pageSize, nextPageToken, co_artifact: [.tasks[] | has("artifacts")]}'
+{"so_task":3,"totalSize":3,"pageSize":50,"nextPageToken":null,"co_artifact":[false,false,false]}
+[exit=0  0.0s]
+$ a2a ListTasks '{"tenant":"'$A'","contextId":"'$C1'","pageSize":1,"includeArtifacts":true,"historyLength":0}' | jq -c '{so_task: (.tasks|length), totalSize, co_token: (.nextPageToken != null), history: [.tasks[] | (.history // [] | length)], tra_loi: [.tasks[].artifacts[]?.parts[]?.text]}'
+{"so_task":1,"totalSize":3,"co_token":true,"history":[0],"tra_loi":["mock tra loi #1: xin chao mock"]}
+[exit=0  0.0s]
+$ a2a ListTasks '{"tenant":"'$A'","pageSize":101}'
+ERROR:
+  Code: InvalidArgument
+  Message: page size must be between 1 and 100
+  Details:
+  1)	{
+    	  "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+    	  "domain": "a2a-protocol.org",
+    	  "reason": "INVALID_REQUEST"
+    	}
+[exit=67  0.0s]
+$ a2a GetTask '{"tenant":"'$A'","id":"01a00000-0000-7000-8000-000000000000"}'
+ERROR:
+  Code: NotFound
+  Message: task not found
+  Details:
+  1)	{
+    	  "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+    	  "domain": "a2a-protocol.org",
+    	  "reason": "TASK_NOT_FOUND"
+    	}
+[exit=69  0.0s]
+
+########## [khoi 9, dong 183] G — Token usage
+$ a2a GetTask '{"tenant":"'$A'","id":"'$T1'"}' | jq -c --arg u $USAGE '{usage_task: .metadata[$u], usage_tung_phan_hoi: [.artifacts[].metadata["kagent.dev/a2a/usage"]]}'
+{"usage_task":{"cachedInputTokens":0,"inputTokens":1000,"outputTokens":50,"reasoningTokens":0,"totalTokens":1050},"usage_tung_phan_hoi":[{"candidatesTokenCount":50,"promptTokenCount":1000,"totalTokenCount":1050}]}
+[exit=0  0.0s]
+
+########## [khoi 10, dong 191] H — Hỏi người (HITL) qua A2A
+$ hitl() { jq -nc --arg a "$A" --arg x "$HITL" --arg t "$1" --arg m "$(uuidgen)" '{tenant: $a, message: {messageId: $m, role: "ROLE_USER", extensions: [$x], parts: [{text: $t}]}}'; }
+[exit=0  0.0s]
+$ R=$(a2a SendMessage "$(hitl 'HOI_NGUOI truoc khi lam')" -H "A2A-Extensions: $HITL")
+[exit=0  0.5s]
+$ printf '%s' "$R" | jq -c --arg x $HITL '.task | {state: .status.state, cau_hoi: [.status.message.parts[]?.text], yeu_cau: .status.message.metadata[$x]}'
+{"state":"TASK_STATE_INPUT_REQUIRED","cau_hoi":["Moi truong nao?"],"yeu_cau":{"id":"adk-cf16344a-7f3d-487c-aaec-70df6eb773af","questions":[{"choices":["dev","staging","prod"],"multiple":false,"question":"Moi truong nao?"}],"type":"ask_user_request"}}
+[exit=0  0.0s]
+$ T2=$(printf '%s' "$R" | jq -r .task.id); C2=$(printf '%s' "$R" | jq -r .task.contextId); RID=$(printf '%s' "$R" | jq -r --arg x $HITL '.task.status.message.metadata[$x].id')
+[exit=0  0.0s]
+$ TL=$(jq -nc --arg a "$A" --arg x "$HITL" --arg t "$T2" --arg c "$C2" --arg r "$RID" --arg m "$(uuidgen)" '{tenant: $a, message: {messageId: $m, taskId: $t, contextId: $c, role: "ROLE_USER", extensions: [$x], parts: [{text: "staging"}], metadata: {($x): {type: "ask_user_response", id: $r, answers: [{answer: ["staging"]}]}}}}')
+[exit=0  0.0s]
+$ a2a SendMessage "$TL" -H "A2A-Extensions: $HITL" | jq -c --arg u $USAGE '.task | {state: .status.state, loai_phan: [.artifacts[].parts[] | (.metadata["kagent.dev/a2a/part-type"] // "text")], tra_loi: [.artifacts[].parts[].text // empty], usage: .metadata[$u]}'
+{"state":"TASK_STATE_COMPLETED","loai_phan":["function_call","function_response","function_response","text"],"tra_loi":["mock nhan ket qua tool ask_user: [{\"answer\":[\"staging\"],\"question\":\"Moi truong nao?\"}]"],"usage":{"cachedInputTokens":0,"inputTokens":2000,"outputTokens":100,"reasoningTokens":0,"totalTokens":2100}}
+[exit=0  1.2s]
+$ mock 1m | tail -2
+{"tu":"10.244.1.185","stream":true,"auth":"key-gia","lich_su":["user: HOI_NGUOI truoc khi lam"],"tra":"tool"}
+{"tu":"10.244.1.185","stream":true,"auth":"key-gia","lich_su":["user: HOI_NGUOI truoc khi lam","assistant: (tool_calls)","tool: [{\"answer\":[\"staging\"],\"question\":\"Moi truong na"],"tra":"text"}
+[exit=0  0.1s]
+$ R=$(a2a SendMessage "$(tin 'HOI_NGUOI khong xin extension')")
+[exit=0  0.5s]
+$ printf '%s' "$R" | jq -c --arg x $HITL '.task | {state: .status.state, cau_hoi: [.status.message.parts[]?.text], co_id: (.status.message.metadata[$x].id != null)}'
+{"state":"TASK_STATE_INPUT_REQUIRED","cau_hoi":["Moi truong nao?"],"co_id":false}
+[exit=0  0.0s]
+$ a2a CancelTask '{"tenant":"'$A'","id":"'$(printf '%s' "$R" | jq -r .task.id)'"}' | jq -c '{state: .status.state}'
+{"state":"TASK_STATE_CANCELED"}
+[exit=0  0.4s]
+
+########## [khoi 11, dong 213] I — Huỷ task, Session bận, nối lại luồng
+$ nhanh() { jq -nc --argjson t "$(tin "$1" ${2:-})" '$t + {configuration: {returnImmediately: true}}'; }
+[exit=0  0.0s]
+$ R=$(a2a SendMessage "$(nhanh 'viec CHAM se bi huy')"); printf '%s' "$R" | jq -c '.task | {state: .status.state}'
+{"state":"TASK_STATE_SUBMITTED"}
+[exit=0  0.4s]
+$ T3=$(printf '%s' "$R" | jq -r .task.id); C3=$(printf '%s' "$R" | jq -r .task.contextId); sleep 3
+[exit=0  3.0s]
+$ a2a GetTask '{"tenant":"'$A'","id":"'$T3'"}' | jq -c '{state: .status.state}'
+{"state":"TASK_STATE_WORKING"}
+[exit=0  0.0s]
+$ a2a SendMessage "$(tin 'chen ngang' $C3)"
+ERROR:
+  Code: FailedPrecondition
+  Message: resource conflict
+  Details:
+  1)	{
+    	  "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+    	  "domain": "a2a-protocol.org",
+    	  "reason": "UNSUPPORTED_OPERATION"
+    	}
+[exit=73  0.0s]
+$ a2a CancelTask '{"tenant":"'$A'","id":"'$T3'"}' | jq -c --arg u $USAGE '{state: .status.state, usage: .metadata[$u]}'
+{"state":"TASK_STATE_CANCELED","usage":null}
+[exit=0  0.1s]
+$ a2a CancelTask '{"tenant":"'$A'","id":"'$T3'"}' | jq -c '{state: .status.state}'
+{"state":"TASK_STATE_CANCELED"}
+[exit=0  0.0s]
+$ R=$(a2a SendMessage "$(nhanh 'viec CHAM de theo doi')"); T4=$(printf '%s' "$R" | jq -r .task.id); sleep 2
+[exit=0  2.4s]
+$ a2a SubscribeToTask '{"tenant":"'$A'","id":"'$T4'"}' | jq -c '{task: (.task.status.state // null), manh: (.artifactUpdate.artifact.parts[0].text // null)} | del(..|nulls)'
+{"task":"TASK_STATE_WORKING"}
+{"manh":"mock tra loi "}
+{"manh":"#1: viec CHAM "}
+{"manh":"de theo doi"}
+{"manh":"mock tra loi #1: viec CHAM de theo doi"}
+{"task":"TASK_STATE_COMPLETED"}
+[exit=0  28.7s]
+$ kubectl -n lab42 logs deploy/mock-llm --since=2m | grep '"loai": "ben-goi-dong-ket-noi"' | jq -c '{loai, tu}'
+{"loai":"ben-goi-dong-ket-noi","tu":"10.244.1.185"}
+[exit=0  0.1s]
+
+########## [khoi 12, dong 236] J — Task callback (push)
+$ curl -s -o /dev/null -w 'jwks: %{http_code}\n' http://localhost:8083/.well-known/jwks.json
+jwks: 404
+[exit=0  0.0s]
+$ S=$(kagent agent session create --agent lab42-agent -o json | jq -r .session.id)
+[exit=0  0.1s]
+$ kagent agent invoke --session $S -t "xin chao" --push-url http://mock-llm.lab42.svc.cluster.local:8080/webhook
+Error: invoke Session: push URL must be an absolute HTTPS URL without credentials (HTTP requires push.allowHttp)
+[exit=1  0.1s]
+$ kagent agent invoke --session $S -t "xin chao" --push-url 'https://u:p@receiver.example/cb'
+Error: push URL must be an absolute HTTP or HTTPS URL without credentials
+[exit=1  0.1s]
+$ R=$(kagent agent invoke --session $S -t "viec CHAM co callback" --push-url https://10.0.0.1/callback --push-id cb-mot -o json); printf '%s' "$R" | jq -c '{state: .task.status.state, pushConfig}'
+{"state":"TASK_STATE_SUBMITTED","pushConfig":{"taskId":"01a23092-9405-74fe-b0ca-21115a96e891","id":"cb-mot","url":"https://10.0.0.1/callback"}}
+[exit=0  0.4s]
+$ T5=$(printf '%s' "$R" | jq -r .task.id)
+[exit=0  0.0s]
+$ kagent agent session push create $S $T5 --id cb-hai --url https://receiver.example/audit
+Task: 01a23092-9405-74fe-b0ca-21115a96e891
+Callback ID: cb-hai
+URL: https://receiver.example/audit
+[exit=0  0.1s]
+$ kagent agent session push list $S $T5
++--------+--------------------------------+
+| ID     | CALLBACK URL                   |
++--------+--------------------------------+
+| cb-hai | https://receiver.example/audit |
+| cb-mot | https://10.0.0.1/callback      |
++--------+--------------------------------+
+[exit=0  0.1s]
+$ kagent agent session push get $S $T5 cb-hai -o json
+{"taskId":"01a23092-9405-74fe-b0ca-21115a96e891","id":"cb-hai","url":"https://receiver.example/audit"}
+[exit=0  0.1s]
+$ kagent agent session push delete $S $T5 cb-hai
+Deleted callback cb-hai from task 01a23092-9405-74fe-b0ca-21115a96e891.
+[exit=0  0.1s]
+$ sleep 35
+[exit=0  35.0s]
+$ kagent agent session push create $S $T5 --id cb-ba --url https://receiver.example/muon
+Error: create task push callback: cannot register a callback on a terminal task
+[exit=1  0.1s]
+$ kagent agent session push list $S $T5 -o json
+{"configs":[{"id":"cb-mot", "taskId":"01a23092-9405-74fe-b0ca-21115a96e891", "url":"https://10.0.0.1/callback"}]}
+[exit=0  0.1s]
+$ kubectl -n kagent logs deploy/kagent-controller --since=2m | grep 'push delivery attempt failed' | jq -c '{time: .time[11:19], error}' | head -3
+{"time":"07:47:52","error":"send push notification: Post \"https://10.0.0.1/callback\": dial tcp 10.0.0.1:443: push notification target resolves to a blocked address range: 10.0.0.1"}
+[exit=0  0.1s]
+
+########## [khoi 13, dong 263] K — Đổi `stream`: revision mới, Session mới
+$ R0=$(kubectl -n kagent get agents.api.kagent.dev lab42-agent -o jsonpath='{.status.latestSuccessfulRevision}'); echo "revision cu: ${R0:0:12}"
+revision cu: 74e1bbbc3a26
+[exit=0  0.1s]
+$ kubectl -n kagent patch modelconfigs.api.kagent.dev lab42-mock --type merge -p '{"spec":{"stream":false}}'
+modelconfig.api.kagent.dev/lab42-mock patched
+[exit=0  0.1s]
+$ for i in {1..90}; do R1=$(kubectl -n kagent get agents.api.kagent.dev lab42-agent -o jsonpath='{.status.latestSuccessfulRevision}'); [ "$R1" != "$R0" ] && break; sleep 1; done; echo "revision moi ${R1:0:12} sau ~$i s"
+revision moi 70e65444f371 sau ~3 s
+[exit=0  2.2s]
+$ S6=$(kagent agent session create --agent lab42-agent -o json | jq -r .session.id)
+[exit=0  0.1s]
+$ for s in $C1 $S6; do kagent agent session get $s -o json | jq -c '.session | {id: .id[-6:], revision: .preparedRevision[0:12]}'; kagent agent invoke --session $s -t "thu stream" >/dev/null; done
+{"id":"188e47","revision":"74e1bbbc3a26"}
+{"id":"c74c43","revision":"70e65444f371"}
+[exit=0  1.4s]
+$ mock 1m | tail -2 | jq -c '{stream}'
+{"stream":true}
+{"stream":false}
+[exit=0  0.1s]
+$ kubectl -n kagent patch modelconfigs.api.kagent.dev lab42-mock --type merge -p '{"spec":{"stream":true}}'
+modelconfig.api.kagent.dev/lab42-mock patched
+[exit=0  0.1s]
+
+########## [khoi 14, dong 277] L — gRPC API: có những gì, ai gọi được gì
+$ grpcurl -plaintext localhost:8083 list
+ateenv.v1alpha.FileSystemService
+ateenv.v1alpha.ProcessService
+grpc.health.v1.Health
+grpc.reflection.v1.ServerReflection
+grpc.reflection.v1alpha.ServerReflection
+kagent.api.v1.AgentIdentityService
+kagent.api.v1.AgentService
+kagent.api.v1.AgentTemplateService
+kagent.api.v1.CheckpointService
+kagent.api.v1.EgressPolicyService
+kagent.api.v1.HarnessService
+kagent.api.v1.ModelService
+kagent.api.v1.PromptTemplateService
+kagent.api.v1.SandboxService
+kagent.api.v1.SandboxTemplateService
+kagent.api.v1.ScheduledRunService
+kagent.api.v1.SessionService
+kagent.api.v1.SystemService
+kagent.api.v1.ToolService
+kagent.runtime.v1.BootstrapService
+kagent.runtime.v1.MemoryService
+kagent.runtime.v1.TaskStoreService
+lf.a2a.v1.A2AService
+[exit=0  0.0s]
+$ grpcurl -plaintext localhost:8083 describe kagent.api.v1.SandboxTemplateService | grep rpc | sed 's/ returns.*//'
+  rpc CreateSandboxTemplate ( .kagent.api.v1.CreateSandboxTemplateRequest )
+  rpc DeleteSandboxTemplate ( .kagent.api.v1.DeleteSandboxTemplateRequest )
+  rpc ListSandboxTemplates ( .kagent.api.v1.ListSandboxTemplatesRequest )
+[exit=0  0.0s]
+$ grpcurl -plaintext -d '{}' localhost:8083 kagent.api.v1.SystemService/GetVersion | jq -c '.'
+{"kagentVersion":"1.0.1","gitCommit":"558e3d7","buildDate":"2026-11-12"}
+[exit=0  0.0s]
+$ grpcurl -plaintext -H 'x-user-id: khach@example.com' -d '{}' localhost:8083 kagent.api.v1.SystemService/GetCurrentUser | jq -c '.'
+{"claims":{"sub":"khach@example.com"}}
+[exit=0  0.0s]
+$ grpcurl -plaintext -H 'x-user-id: khach@example.com' -d '{}' localhost:8083 kagent.api.v1.SystemService/ListNamespaces | jq -c '[.namespaces[].name]'
+["ate-system","default","kagent","kube-node-lease","kube-public","kube-system","lab42","local-path-storage","metallb-system","podcertificate-controller-system","traefik"]
+[exit=0  0.0s]
+$ grpcurl -plaintext -H 'x-user-id: khach@example.com' -d '{}' localhost:8083 kagent.api.v1.SystemService/ListSubstrateActors | jq -c '{so_actor: (.actors|length), co_session_cua_admin: ([.actors[].metadata.name] | index("session-'$C1'") != null)}'
+{"so_actor":9,"co_session_cua_admin":true}
+[exit=0  0.0s]
+$ grpcurl -plaintext -d '{}' localhost:8083 kagent.runtime.v1.BootstrapService/GetBootstrapConfig
+ERROR:
+  Code: Unauthenticated
+  Message: One bootstrap credential is required
+[exit=80  0.0s]
+$ grpcurl -plaintext -d '{"ref":{"namespace":"kagent","name":"lab42-mock"}}' localhost:8083 kagent.api.v1.ModelService/GetModelConfig | grep -q 'lab42-khong-phai-key-that' && echo "LO KEY" || echo "GetModelConfig khong tra gia tri key"
+GetModelConfig khong tra gia tri key
+[exit=0  0.0s]
+
+########## [khoi 15, dong 298] M — Sandbox qua gRPC
+$ kubectl create --dry-run=client -o json -f $M/04-sandbox-template.yaml | jq -c '{ref: {namespace: .metadata.namespace, name: .metadata.name}, resource: {apiVersion: .apiVersion, kind: .kind, value: .}}' | grpcurl -plaintext -d @ localhost:8083 kagent.api.v1.SandboxTemplateService/CreateSandboxTemplate | jq -c '{ref: .sandboxTemplate.ref, ghi_boi: ([.sandboxTemplate.resource.value.metadata.managedFields[]?.manager] | unique)}'
+{"ref":{"namespace":"kagent","name":"lab42-python"},"ghi_boi":["app"]}
+[exit=0  0.1s]
+$ kubectl -n kagent wait --for=condition=Ready sandboxtemplates.api.kagent.dev/lab42-python --timeout=300s
+sandboxtemplate.api.kagent.dev/lab42-python condition met
+[exit=0  15.8s]
+$ grpcurl -plaintext -d '{"namespace":"kagent"}' localhost:8083 kagent.api.v1.SandboxTemplateService/ListSandboxTemplates | jq -c '.sandboxTemplates[] | {ref, workloadImage}'
+{"ref":{"namespace":"kagent","name":"lab42-python"},"workloadImage":"docker.io/library/python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"}
+[exit=0  0.0s]
+$ RQ="lab42-$(uuidgen)"
+[exit=0  0.0s]
+$ sb_tao() { grpcurl -plaintext -d "$(jq -nc --arg r "$RQ" --arg n "$1" '{sandbox_template: {namespace: "kagent", name: "lab42-python"}, request_id: $r, name: $n, ttl: "900s"}')" localhost:8083 kagent.api.v1.SandboxService/CreateSandbox; }
+[exit=0  0.0s]
+$ SB=$(sb_tao grpc-demo | jq -r .sandbox.id); echo "SB=$SB"
+SB=01a23093-6d61-791f-8239-5522b75391b4
+[exit=0  0.2s]
+$ sb_tao grpc-demo | jq -c '{cung_id: (.sandbox.id == "'$SB'"), state: .sandbox.state}'
+{"cung_id":true,"state":"RUNTIME_STATE_READY"}
+[exit=0  0.0s]
+$ sb_tao ten-khac
+ERROR:
+  Code: AlreadyExists
+  Message: request_id was used for different input
+[exit=70  0.0s]
+$ grpcurl -plaintext -d '{"path":"input.json","mode":420,"chunk":"'$(printf '[2,3,5]\n' | base64)'"}' localhost:8083 ateenv.v1alpha.FileSystemService/WriteFile
+ERROR:
+  Code: InvalidArgument
+  Message: exactly one kagent-sandbox-id metadata value is required
+[exit=67  0.0s]
+$ grpcurl -plaintext -H "kagent-sandbox-id: $SB" -d '{"path":"input.json","mode":420,"chunk":"'$(printf '[2,3,5]\n' | base64)'"}' localhost:8083 ateenv.v1alpha.FileSystemService/WriteFile | jq -c '.'
+{"bytesWritten":"8"}
+[exit=0  0.0s]
+$ P=$(grpcurl -plaintext -H "kagent-sandbox-id: $SB" -d '{"command":["python3","-c","import json; v = json.load(open(\"input.json\")); print(json.dumps({\"count\": len(v), \"sum\": sum(v)}))"]}' localhost:8083 ateenv.v1alpha.ProcessService/StartProcess | jq -r .processId); echo "P=$P"
+P=proc-78b2c092d63f07e1c9b2328c
+[exit=0  0.0s]
+$ grpcurl -plaintext -H "kagent-sandbox-id: $SB" -d '{"process_id":"'$P'","follow":true}' localhost:8083 ateenv.v1alpha.ProcessService/StreamProcessOutput >| $B/out.json
+[exit=0  0.1s]
+$ jq -r '.stdout // empty' $B/out.json | base64 -d
+{"count": 3, "sum": 10}
+[exit=0  0.0s]
+$ grpcurl -plaintext -H "kagent-sandbox-id: $SB" -d '{"path":"input.json"}' localhost:8083 ateenv.v1alpha.FileSystemService/ReadFile | jq -r .chunk | base64 -d
+[2,3,5]
+[exit=0  0.0s]
+$ grpcurl -plaintext -H 'x-user-id: khach@example.com' -H "kagent-sandbox-id: $SB" -d '{"path":"input.json"}' localhost:8083 ateenv.v1alpha.FileSystemService/ReadFile
+ERROR:
+  Code: NotFound
+  Message: Sandbox or process not found
+[exit=69  0.0s]
+$ grpcurl -plaintext -d '{"sandbox_id":"'$SB'"}' localhost:8083 kagent.api.v1.SandboxService/DeleteSandbox | jq -c '.sandbox | {state, operation}'
+{"state":"RUNTIME_STATE_DELETED","operation":"RUNTIME_OPERATION_NONE"}
+[exit=0  0.1s]
+$ sb_tao grpc-demo
+ERROR:
+  Code: FailedPrecondition
+  Message: Sandbox is expired, deleted, suspended, or unavailable for this operation
+[exit=73  0.0s]
+$ grpcurl -plaintext -d '{"ref":{"namespace":"kagent","name":"lab42-python"}}' localhost:8083 kagent.api.v1.SandboxTemplateService/DeleteSandboxTemplate | jq -c '.'
+{}
+[exit=0  0.0s]
+$ kubectl -n kagent get sandboxtemplates.api.kagent.dev lab42-python
+Error from server (NotFound): sandboxtemplates.api.kagent.dev "lab42-python" not found
+[exit=1  0.1s]
+
+########## [khoi 16, dong 330] N — Reflection mặc định
+$ grep -n -B2 -A1 'grpcReflection' upstream/1.0.1/charts/kagent/values.yaml
+164-    # Serve gRPC reflection for tools such as grpcurl. Callers must pass the
+165-    # configured authentication. `kagent install` enables it.
+166:    grpcReflection: false
+167-  database:
+[exit=0  0.0s]
+$ helm get values kagent -n kagent -o json | jq '.config.server.grpcReflection'
+true
+[exit=0  0.1s]
+
+########## [khoi 17, dong 362] Dọn dẹp
+$ for s in $(kagent agent session list -o json | jq -r '.sessions[]? | select(.agent.ref.name == "lab42-agent") | .id'); do del $s; done
+[exit=0  1.3s]
+$ kagent agent session list
++----+-------+-------+---------+
+| ID | AGENT | STATE | CREATED |
++----+-------+-------+---------+
++----+-------+-------+---------+
+[exit=0  0.1s]
+$ kagent sandbox list
+ID  TEMPLATE  STATE  OPERATION  EXPIRES  FAILURE
+[exit=0  0.1s]
+$ kubectl delete -f $M/03-agent.yaml -f $M/02-model.yaml --ignore-not-found
+agenttemplate.api.kagent.dev "lab42-template" deleted from kagent namespace
+agent.api.kagent.dev "lab42-agent" deleted from kagent namespace
+secret "lab42-mock-key" deleted from kagent namespace
+modelconfig.api.kagent.dev "lab42-mock" deleted from kagent namespace
+[exit=0  0.1s]
+$ kubectl delete -f $M/04-sandbox-template.yaml --ignore-not-found
+[exit=0  0.0s]
+$ kubectl delete namespace lab42 --ignore-not-found
+namespace "lab42" deleted
+[exit=0  6.2s]
+$ rm -rf $B
+[exit=0  0.0s]
+$ # Đóng port-forward ở terminal 1 (Ctrl-C)
+=== lab-check xong: 2026-12-01 14:48:26

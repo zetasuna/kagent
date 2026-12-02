@@ -1,0 +1,12 @@
+# Agent ghép lab41-template với Harness kagent-default (lab 41).
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: lab41-agent
+  namespace: kagent
+spec:
+  template:
+    ref:
+      name: lab41-template
+  harnessRef:
+    name: kagent-default

@@ -1,0 +1,23 @@
+# Lab 51 — cấp cho controller quyền list/watch Namespace (theo docs) để allowedNamespaces.from=Selector chạy được khi
+# kagent bị giới hạn namespace. Xoá ở bước dọn dẹp.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kagent-namespace-reader
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kagent-namespace-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kagent-namespace-reader
+subjects:
+  - kind: ServiceAccount
+    name: kagent-controller
+    namespace: kagent

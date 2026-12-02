@@ -1,6 +1,6 @@
 # 10 — Bảo mật
 
-> kagent 1.0.1 / Agent Substrate 1.0.0 · Bản cho người mới (2026-11-30): mỗi phần mở bằng **"Nói đơn giản"**, nguồn của từng ý ở dòng **"Bằng chứng"** cuối mục · Phần đã kiểm ở lab 10–14, 20–28, 30–35; phần xác thực thật và nhiều namespace (📄) chờ lab 50, 51.
+> kagent 1.0.1 / Agent Substrate 1.0.0 · Bản cho người mới (2026-11-30): mỗi phần mở bằng **"Nói đơn giản"**, nguồn của từng ý ở dòng **"Bằng chứng"** cuối mục · Phần đã kiểm ở lab 10–14, 20–28, 30–35, 40–44, 50–51; đăng nhập OIDC thật chưa thử (chỉ render chart).
 
 **Đọc xong chương này bạn trả lời được**
 
@@ -8,7 +8,8 @@
 2. Agent bị dụ dỗ (prompt injection) thì chạm được tới đâu: mạng, bí mật, Kubernetes.
 3. Các lớp cách ly (gVisor, NetworkPolicy, egress gateway) đổi lại những gì.
 4. Dữ liệu nhạy cảm nằm ở đâu: Session, memory, đầu ra của Sandbox.
-5. Cần làm gì trước khi đưa kagent vào môi trường nhiều người dùng chung.
+5. Một bản cài dùng chung cho nhiều đội (mỗi đội một namespace) tách được tới đâu.
+6. Cần làm gì trước khi đưa kagent vào môi trường nhiều người dùng chung.
 
 **Cần đọc trước:** [nhập môn 4](nhap-mon/04-mang-va-bao-mat-can-ban.md) (xác thực ≠ phân quyền, token, TLS, quyền tối thiểu), [nhập môn 3](nhap-mon/03-ai-agent-tu-so-0.md#rui-ro) (prompt injection), [chương 02](02-kien-truc.md#tin-nhau) (các cửa kiểm soát), [chương 05](05-tool-mcp-subagent-skill.md#tool-server) (tool server), [chương 08](08-sandbox-va-egress.md) (egress).
 
@@ -54,7 +55,7 @@ Prompt injection là rủi ro chính của agent có tool ghi: mọi lớp bên 
 
 ## 2. Phía người dùng: cổng 8083
 
-> **Nói đơn giản.** Cổng 8083 của controller giống **quầy tiếp tân** của kagent. Ở chế độ mặc định `insecure`, ai tới quầy cũng **tự xưng tên** và được phục vụ như người đó — không kiểm tra gì. Tệ hơn, quầy này **làm mọi việc cho bất kỳ ai**, kể cả sửa AgentTemplate và EgressPolicy — **không qua RBAC** của Kubernetes.
+> **Nói đơn giản.** Cổng 8083 của controller giống **quầy tiếp tân** của kagent. Ở chế độ mặc định `insecure`, ai tới quầy cũng **tự xưng tên** và được phục vụ như người đó — không kiểm tra gì. Tệ hơn, quầy này **làm mọi việc cho bất kỳ ai**, kể cả sửa AgentTemplate và EgressPolicy — **không qua RBAC** của Kubernetes. Chế độ `trusted-proxy` thì đòi **vé** (token) nhưng chỉ đọc tên ghi trên vé, **không kiểm con dấu** (chữ ký) — tự viết vé là vào được; nó chỉ an toàn khi đứng sau một **người soát vé thật** (cổng đăng nhập) và không ai đi vòng được tới quầy.
 
 ### Xác thực — "bạn là ai"
 
@@ -62,10 +63,24 @@ Prompt injection là rủi ro chính của agent có tool ghi: mọi lớp bên 
 
 | Chế độ | Danh tính lấy từ đâu | An toàn khi |
 |---|---|---|
-| `insecure` (**mặc định**) | header `X-User-Id` hoặc tham số `user_id` trên địa chỉ (tham số thắng); không có thì là `admin@kagent.dev` — **người gọi tự chọn danh tính** | chỉ homelab |
-| `trusted-proxy` | một trường (claim) trong bearer token (`userIdClaim`, mặc định `sub`) — **không kiểm chữ ký hay hạn dùng** | mọi đường vào đều qua một cổng đăng nhập đã kiểm token (ví dụ oauth2-proxy) |
+| `insecure` (**mặc định**) | header `X-User-Id` hoặc tham số `user_id` trên địa chỉ (tham số thắng ở `/mcp` và A2A qua HTTP; gRPC-web của giao diện chỉ đọc header); không có thì là `admin@kagent.dev`; header `Authorization` bị bỏ qua — **người gọi tự chọn danh tính** | chỉ homelab |
+| `trusted-proxy` | một trường (claim) trong bearer token (`userIdClaim`, mặc định `sub`; thiếu claim đó thì lùi về `sub`) — **không kiểm chữ ký**: token tự viết cũng được nhận; **có** kiểm hạn `exp` (docs nói không), không kiểm `nbf`; thiếu token → `Unauthenticated` | mọi đường vào đều qua một cổng đăng nhập đã kiểm token (ví dụ oauth2-proxy) |
+| ServiceAccount (đặt thêm `config.server.auth.serviceAccount.authority`; đã thử cùng `trusted-proxy`) | token ServiceAccount có audience `kagent-invocation`; controller hỏi Kubernetes (TokenReview), lấy `username` và `groups` | chương trình tự động trong cluster |
 
-Bật oauth2-proxy của chart **không** tự đổi `auth.mode`: đăng nhập trình duyệt và xác thực controller là hai ranh giới riêng. Chương trình tự động dùng token ServiceAccount (Kubernetes kiểm token qua TokenReview).
+Bật oauth2-proxy của chart **không** tự đổi `auth.mode`: đăng nhập trình duyệt và xác thực controller là hai ranh giới riêng. oauth2-proxy của chart chỉ đứng trước **giao diện web** (kiểm đăng nhập, chuyển token đã kiểm vào trong, cho token có sẵn đi qua) — Service `kagent-controller` vẫn là một cửa riêng mà mọi Pod trong cluster tới được, phải chặn bằng NetworkPolicy:
+
+```mermaid
+flowchart LR
+    B["Trình duyệt"] -->|"đăng nhập OIDC"| P["oauth2-proxy<br>soát vé thật"]
+    P -->|"token đã kiểm"| UI["kagent-ui"]
+    UI --> C["kagent-controller :8083<br>trusted-proxy: chỉ đọc tên trên vé"]
+    X["Pod bất kỳ trong cluster"] -->|"token tự viết<br>vẫn được nhận"| C
+    NP["NetworkPolicy:<br>chỉ cho UI vào 8083"] -.->|"phải chặn đường này"| X
+```
+
+Token ServiceAccount được kiểm thật: sai audience hay token giả đều bị từ chối. Controller **nhớ kết quả TokenReview ~25–30 s** — token của ServiceAccount vừa xoá vẫn dùng được chừng ấy thời gian.
+
+Ở `trusted-proxy`, CLI `kagent` **không dùng được** (không có chỗ khai bearer token); gRPC reflection cũng đòi token (token tự viết là đủ); `SystemService/GetVersion` vẫn trả lời khi không có token.
 
 ### Phân quyền: cho phép tất cả
 
@@ -88,11 +103,15 @@ Session, Sandbox, checkpoint, schedule gắn với người tạo; người khá
 - `kagent agent session list --user-id khach@example.com` trống — nhưng `ListSessions` với `allCreators: true` dưới danh tính `khach` **thấy Session của admin**.
 - Gửi `x-user-id: admin@kagent.dev` là đọc được task của admin, không cần token; schedule và Sandbox cũng vậy.
 
-Cửa MCP của kagent (`/mcp`, cùng cổng) dùng chung cách xác thực: ở `insecure` gọi được `invoke_agent`, mở Session, tạo checkpoint, Sandbox với danh tính tự khai. **Đừng mở cổng 8083 ra ngoài cluster.**
+Ở `trusted-proxy` và ServiceAccount, người tạo được lưu dạng **mã mờ** `base64(chế độ).base64(danh tính)` — ví dụ `base64("trusted-proxy:")` + email, hay `base64("kubernetes:<authority>")` + UID của ServiceAccount; ở `insecure` là nguyên chuỗi tự khai. Hệ quả: **đổi chế độ xác thực là mọi người mất quyền với Session cũ** (không ai thấy nữa); quay về `insecure` thì ai khai đúng mã mờ là đọc được Session tạo ở `trusted-proxy`.
 
-**Bằng chứng:** ✅ lab 14 — `allCreators` lộ Session của admin, khai `x-user-id` là đọc được; ✅ lab 28 — schedule; ✅ lab 33 — Sandbox. 📄 — `trusted-proxy`, bộ phân quyền cho phép tất cả, gRPC ghi được resource, cửa `/mcp`.
+Cửa MCP của kagent (`/mcp`, cùng cổng) dùng chung cách xác thực: ở `insecure` gọi được `invoke_agent`, mở Session, tạo checkpoint, Sandbox với danh tính tự khai. Giao diện web cũng không chặn được: nginx của nó xoá các header `x-auth-request-*` giả mạo nhưng để `X-User-Id` đi qua.
 
-**Kiểm chứng:** docs [`about/substrate-runtime/identity#the-kagent-control-plane`](../upstream/1.0.1/docs/about/substrate-runtime/identity.md#the-kagent-control-plane), [`#creator-ownership`](../upstream/1.0.1/docs/about/substrate-runtime/identity.md#creator-ownership) · lab [14](../labs/14-vong-doi-session/) bước B, [28](../labs/28-scheduled-runs/) bước E, [33](../labs/33-sandbox/) bước G.
+API còn để lộ nhiều hơn docs kể (23 service gRPC): người dùng bất kỳ tạo/xoá được SandboxTemplate, liệt kê **mọi** namespace của cluster (`ListNamespaces`) và thấy Actor — tức mã Session — của người khác (`ListSubstrateActors`). Phần được bảo vệ: service riêng của runtime (`kagent.runtime.v1.BootstrapService` đòi credential của Actor), và `GetModelConfig` không trả giá trị key. **Đừng mở cổng 8083 (và giao diện web) ra ngoài cluster.**
+
+**Bằng chứng:** ✅ lab 14 — `allCreators` lộ Session của admin, khai `x-user-id` là đọc được; ✅ lab 28 — schedule; ✅ lab 33 — Sandbox; ✅ lab 41 — `kagent apply --user-id khach@…` sửa được AgentTemplate dù `kubectl auth can-i` trả `no` (ghi bằng field manager `app` của controller); ✅ lab 42 — tạo/xoá SandboxTemplate qua gRPC, `ListNamespaces` và `ListSubstrateActors` dưới danh tính khác, `BootstrapService` từ chối người gọi thường; ✅ lab 43 — `/mcp` với `X-User-Id` tự khai; ✅ lab 40 — `X-User-Id` đi qua giao diện web; ✅ lab 50 — `insecure` bỏ qua `Authorization`, `user_id` thắng ở `/mcp` nhưng không ở gRPC-web; `trusted-proxy` nhận token tự viết, từ chối token hết hạn, claim `email` thắng `sub`, Session cũ mất chủ khi đổi chế độ, CLI không dùng được, `GetVersion` công khai; ServiceAccount: audience `kagent-invocation`, đệm 25–30 s; oauth2-proxy (render chart, không cài IdP) chỉ đứng trước giao diện. 📄 — đăng nhập OIDC thật.
+
+**Kiểm chứng:** docs [`about/substrate-runtime/identity#the-kagent-control-plane`](../upstream/1.0.1/docs/about/substrate-runtime/identity.md#the-kagent-control-plane), [`#creator-ownership`](../upstream/1.0.1/docs/about/substrate-runtime/identity.md#creator-ownership), [`ui/reverse-proxy#oauth2-proxy`](../upstream/1.0.1/docs/ui/reverse-proxy.md#oauth2-proxy) · lab [14](../labs/14-vong-doi-session/) bước B, [28](../labs/28-scheduled-runs/) bước E, [33](../labs/33-sandbox/) bước G, [50](../labs/50-auth-identity/) bước B, E, F, H.
 
 ---
 
@@ -106,9 +125,11 @@ Lời gọi của agent về controller dùng **Actor JWT** do egress gateway ch
 
 Issuer phải khớp giữa hai chart: `config.substrate.actorJwtIssuer` của kagent và `ateApi.actorJWTIssuer` của Agent Substrate, mặc định `https://idp.ate-system.svc` — đổi thì đổi cùng nhau. Nâng cấp phải nâng controller và image runtime cùng lúc.
 
-**Bằng chứng:** ✅ lab 11 — policy của Actor thay header `authorization` gửi tới `kagent-controller:8083` bằng Actor JWT `300s`. 📄 — phạm vi của token, các bước kiểm, issuer phải khớp.
+Ngoài JWT cho controller, egress gateway còn cấp **Actor token cho dịch vụ khác** khi ModelConfig, RemoteMCPServer hay EgressPolicy đặt `actorJwt` ([chương 04](04-model-va-provider.md#credential)): ký ES256, `iss` `https://idp.ate-system.svc`, `sub` `actor/<atespace>/session-<mã>`, claim `actor.ate.dev` (atespace, tên và UID của Actor), mặc định sống 900 s. Dịch vụ nhận token hỏi được "agent nào đang gọi" qua `AgentIdentityService/ResolveAgentIdentity` (token phải có audience `kagent-agent-info`): câu trả lời gồm namespace, tên, UID, nhãn, Session, revision — **và cả annotation `kubectl.kubernetes.io/last-applied-configuration`**, tức toàn bộ manifest của Agent. Đừng để gì nhạy cảm trong manifest Agent.
 
-**Kiểm chứng:** docs [`about/substrate-runtime/identity#agent-runtime-calls`](../upstream/1.0.1/docs/about/substrate-runtime/identity.md#agent-runtime-calls) · lab [11](../labs/11-modelconfig/).
+**Bằng chứng:** ✅ lab 11 — policy của Actor thay header `authorization` gửi tới `kagent-controller:8083` bằng Actor JWT `300s`; ✅ lab 50 — gọi dịch vụ chỉ dành cho runtime (`MemoryService/AddSession`) không có Actor token → `PermissionDenied … runtime actor identity is required`, kể cả ở `insecure`; Actor token cho dịch vụ khác (mock LLM nhận được): ES256, issuer, `sub`, 900 s; `ResolveAgentIdentity` trả cả manifest. 📄 — phạm vi chi tiết của JWT runtime, các bước kiểm, issuer phải khớp.
+
+**Kiểm chứng:** docs [`about/substrate-runtime/identity#agent-runtime-calls`](../upstream/1.0.1/docs/about/substrate-runtime/identity.md#agent-runtime-calls) · lab [11](../labs/11-modelconfig/), [50](../labs/50-auth-identity/) bước B, D.
 
 ---
 
@@ -120,11 +141,11 @@ Issuer phải khớp giữa hai chart: `config.substrate.actorJwtIssuer` của k
 
 - Mỗi Actor có chứng chỉ riêng (danh tính theo chuẩn **SPIFFE** — một chuẩn đặt "số căn cước" cho chương trình) gắn với atespace; egress gateway xác định Actor bằng chứng chỉ, không tin nội dung yêu cầu.
 - Các CA được công bố dưới dạng ClusterTrustBundle: `servicedns.podcert.ate.dev`, `postgres.podcert.ate.dev`, `podidentity.podcert.ate.dev`, `egress-mitm.ate.dev`; `ate-idp-server` ký JWT bằng bộ khoá `actor-id-jwt-pool`, issuer `https://idp.ate-system.svc`.
-- `k8s-credential-provider` (thành phần đọc Secret) chỉ phục vụ đúng danh tính SPIFFE của `atenet-egress`, có chính sách theo namespace (`credentialProvider.namespacePolicies`).
+- `k8s-credential-provider` (thành phần đọc Secret) chỉ phục vụ đúng danh tính SPIFFE của `atenet-egress`, có chính sách theo namespace (`credentialProvider.namespacePolicies`): atespace nào được đọc Secret của namespace nào. Thiếu chính sách thì Agent Substrate từ chối **cả Secret của chính namespace đó** — agent vẫn `Ready` nhưng mọi lượt gọi model lỗi `403 Forbidden`, log của `k8s-credential-provider` ghi `credential request denied: atespace not permitted for namespace` ([mục 11](#nhieu-doi)).
 - API của Agent Substrate xác thực bằng token ServiceAccount theo cấu hình issuer. Controller kagent nói chuyện bằng mTLS nên vẫn chạy khi issuer cấu hình sai; chỉ chương trình dùng token như `kubectl ate` bị từ chối.
 - Agent Substrate **chỉ xác thực, không phân quyền**: ai được cấu hình là người gọi hợp lệ thì gọi được mọi chức năng, kể cả chức năng phá huỷ.
 
-**Bằng chứng:** ✅ 2026-11-30 — bốn ClusterTrustBundle; `actor-id-jwt-pool`, issuer và phạm vi của `k8s-credential-provider` đọc từ tham số chạy. ✅ lab 10 — sai issuer chỉ làm `kubectl ate` bị từ chối. 📄 — SPIFFE, chính sách theo namespace, không phân quyền.
+**Bằng chứng:** ✅ 2026-11-30 — bốn ClusterTrustBundle; `actor-id-jwt-pool`, issuer và phạm vi của `k8s-credential-provider` đọc từ tham số chạy. ✅ lab 10 — sai issuer chỉ làm `kubectl ate` bị từ chối. ✅ lab 51 — chính sách theo namespace: thiếu là `403`, log từ chối nêu atespace và namespace. 📄 — SPIFFE, không phân quyền.
 
 **Kiểm chứng:** docs [`about/substrate-runtime/identity#the-agent-substrate-plane`](../upstream/1.0.1/docs/about/substrate-runtime/identity.md#the-agent-substrate-plane) · lab [10](../labs/10-cai-dat-helm-vs-cli/).
 
@@ -263,23 +284,60 @@ flowchart LR
 ## 10. Chia sẻ và gọi ngược (callback)
 
 - `shareMaxTtl` mặc định `0s` — share token không hết hạn. Share chỉ cho đọc; người cầm share token gửi tin bị `PermissionDenied`; thu hồi hoặc hết hạn → `invalid or expired share token`. Ở `insecure`, share vô nghĩa vì ai cũng khai được là chủ.
-- **Gọi ngược** (push callback — kagent báo về một địa chỉ của bạn khi task đổi trạng thái) mặc định chặn HTTP thường và mạng nội bộ; chữ ký số Ed25519 là tuỳ chọn — `controller.push.signing.secretName` trống mặc định nên lời gọi ngược không có header `Authorization`.
+- **Gọi ngược** (push callback — kagent báo về một địa chỉ của bạn khi task đổi trạng thái) mặc định chặn HTTP thường và mạng nội bộ; chữ ký số Ed25519 là tuỳ chọn — `controller.push.signing.secretName` trống mặc định nên lời gọi ngược không có header `Authorization`: bên nhận **không phân biệt được** callback thật với một người gọi bất kỳ. Bật ký: tự tạo khoá Ed25519 (PKCS#8, Secret có `private-key.pem`), kagent công bố khoá công khai ở `/.well-known/jwks.json` và gắn vào mỗi lần giao một JWT EdDSA sống 5 phút, `aud` = đúng URL callback, claim `taskId` = task trong thân. Bên nhận phải **tự kiểm** chữ ký theo JWKS, issuer, `aud`, hạn, `taskId` — token giả đúng mọi claim chỉ bị lộ ở chữ ký. kagent không tự tạo hay xoay khoá; JWKS ở cổng 8083 của controller, giao diện web không chuyển tiếp đường này.
 - Database: tách tài khoản chủ và tài khoản đọc/ghi; TLS `verify-full` (kiểm đủ chứng chỉ của database); Agent Substrate chưa gắn được CA riêng cho database.
 
-**Bằng chứng:** ✅ lab 14 — chia sẻ (chỉ đọc, thu hồi, `0s`). 📄 — gọi ngược (để lab 42), database.
+**Bằng chứng:** ✅ lab 14 — chia sẻ (chỉ đọc, thu hồi, `0s`); ✅ lab 42 bước J, O — chặn HTTP/mạng nội bộ, không ký mặc định, ký Ed25519 + JWKS, bên nhận bắt được token giả. 📄 — xoay khoá, database.
+
+---
+
+<a id="nhieu-doi"></a>
+
+## 11. Một bản cài cho nhiều đội: namespace tách được gì
+
+> **Nói đơn giản.** Mỗi đội một **phân khu** (namespace) trong cùng khu công nghiệp. kagent và Agent Substrate dựng **ba lớp rào** giữa các phân khu: **thẻ ra vào** của Kubernetes (RBAC) quyết định ai sửa được tài nguyên của phân khu; `allowedNamespaces` quyết định phân khu khác có được **mượn** ModelConfig hay tool server không; credential policy của Agent Substrate quyết định phân khu nào được mở **két sắt** (Secret) của phân khu nào. Nhưng **quầy tiếp tân** (cổng 8083) vẫn là chung: ai tới được quầy là trò chuyện được với agent của mọi phân khu.
+
+```mermaid
+flowchart TB
+    subgraph A["namespace team-a"]
+        AG["Agent team-a-chung"]
+        WP["WorkerPool riêng của team-a"]
+    end
+    subgraph K["namespace kagent"]
+        MC["ModelConfig dùng chung"]
+        SEC[("Secret: API key")]
+        TS["kagent-tool-server"]
+    end
+    D["Người của đội khác<br>dùng kubectl"] -->|"rào 1: RBAC"| A
+    AG -->|"rào 2: allowedNamespaces<br>thiếu → ResolvedRefs=False"| MC
+    AG -->|"rào 2: allowedNamespaces của tool server<br>(Helm value)"| TS
+    MC -.->|"rào 3: credential policy<br>thiếu → Ready nhưng 403"| SEC
+    U["Người gọi API bất kỳ"] -->|"cổng 8083: KHÔNG tách theo namespace"| AG
+```
+
+- **Chuẩn bị một namespace chạy agent:** gắn nhãn `ate.dev/api-access=true` và PodSecurity `privileged` (pod Worker cần `SYS_ADMIN`, `NET_ADMIN`, seccomp/AppArmor `Unconfined`, hostPath — docs không nói); ServiceAccount và WorkerPool **trong chính namespace đó** (Harness trỏ pool namespace khác → `WorkerPoolNotFound`; Agent trỏ Harness namespace khác → `resolve Harness … not found`); thêm credential policy; rồi Harness, ModelConfig riêng hoặc mượn. Pool mới sẵn sàng ~12 s.
+- **Credential policy là một danh sách thay thế toàn bộ** trong values của Agent Substrate (`credentialProvider.namespacePolicies`): thêm một đội phải chép lại danh sách cũ, sót là đội khác bị `403` ngay — gỡ policy có hiệu lực sau vài giây. `helm upgrade` đổi policy mất ~4 s.
+- **Mượn ModelConfig của namespace khác** cần đủ bốn điều kiện ([chương 04](04-model-va-provider.md#chia-se)). Thu hẹp `allowedNamespaces` **không** cắt agent đang dùng: Agent `Ready=False` nhưng Session mới vẫn chạy bằng revision cũ — muốn cắt hẳn phải gỡ cả quyền Secret.
+- **Mượn `kagent-tool-server`:** mặc định chỉ cùng namespace; mở bằng Helm value `kagent-tools.remoteMCPServer.allowedNamespaces`. Không cần quyền Secret — nhưng tool server có quyền admin, mở cho đội khác là cho đội đó dùng quyền ấy ([mục 8](#tool-server)).
+- **`global.watchNamespaces`** giới hạn controller vào danh sách namespace (tự thêm namespace cài đặt): ClusterRole của controller **và** của tool server được thay bằng Role trong từng namespace đó — tool server thành admin của từng namespace được liệt kê thay vì cả cluster. Agent ở namespace ngoài danh sách bị bỏ mặc: không có status, không chạy. Khi đó `allowedNamespaces.from: Selector` cần thêm ClusterRole list/watch Namespace (`requires Namespace list/watch access`); cấp vào là chạy, không cần khởi động lại.
+- **Namespace không tách người gọi API:** người không có quyền RBAC nào trong `team-a` (`kubectl auth can-i` → `no`) vẫn mở Session và trò chuyện với agent của `team-a` qua cổng 8083. Bộ phân quyền của bản mã nguồn mở cho phép mọi thao tác ([mục 2](#mat-phang-nguoi-dung)) — muốn tách hẳn người dùng giữa các đội thì mỗi đội một bản cài.
+
+**Bằng chứng:** ✅ lab 51 — pool riêng (`WorkerPoolNotFound`, `resolve Harness … not found`), nhãn `privileged`; thiếu policy → `403` với log từ chối; `denied by allowedNamespaces` cho ModelConfig và tool server; thu hẹp vẫn chạy bằng revision cũ; `watchNamespaces` → 0 ClusterRole, Role từng namespace, Agent ngoài danh sách không có status; `Selector` cần quyền Namespace; người không có RBAC trò chuyện được với agent của `team-a` (thử ở `insecure`). 📄 — các điểm trên ở `trusted-proxy`.
+
+**Kiểm chứng:** docs [`operations/multiple-namespaces`](../upstream/1.0.1/docs/operations/multiple-namespaces.md), [`reference/tools-ecosystem#reach-kagent-tool-server-from-another-namespace`](../upstream/1.0.1/docs/reference/tools-ecosystem.md#reach-kagent-tool-server-from-another-namespace) · lab [51](../labs/51-multi-namespace/).
 
 ---
 
 <a id="checklist"></a>
 
-## 11. Danh sách việc cần làm trước khi dùng thật
+## 12. Danh sách việc cần làm trước khi dùng thật
 
 > **Nói đơn giản.** Homelab chấp nhận được cấu hình mặc định; môi trường nhiều người dùng thì không. Danh sách dưới là những việc tối thiểu — mỗi dòng ứng với một lỗ hổng đã nói ở trên.
 
-- [ ] Đặt API sau lớp xác thực thật (`trusted-proxy` + cổng đăng nhập kiểm token); chặn truy cập thẳng cổng 8083, gồm cả `/mcp`.
+- [ ] Đặt API sau lớp xác thực thật (`trusted-proxy` + cổng đăng nhập kiểm token); chặn truy cập thẳng cổng 8083 bằng NetworkPolicy, gồm cả `/mcp` — `trusted-proxy` nhận cả token tự viết. Chọn chế độ xác thực từ đầu: đổi chế độ làm Session cũ mất chủ.
 - [ ] Chỉ ghi Harness/AgentTemplate/EgressPolicy qua Kubernetes (RBAC) — không để người dùng thường tới API gRPC.
 - [ ] Tool server: `--read-only` + `rbac.readOnly` + `enabledTools`; agent chỉ gắn tool cần; tool ghi có `requireApproval`.
-- [ ] Mỗi đội một namespace riêng (EgressPolicy và Secret dùng chung trong namespace).
+- [ ] Mỗi đội một namespace riêng (EgressPolicy và Secret dùng chung trong namespace); credential policy chỉ cho đọc Secret cần; `global.watchNamespaces` nếu không cần cả cluster — và nhớ namespace **không** tách người gọi API ([mục 11](#nhieu-doi)).
 - [ ] Đặt `config.sessions.shareMaxTtl` dương; chọn `idleTtl` theo chính sách lưu dữ liệu; có quy trình xoá memory.
 - [ ] Agent chạy tự động: `disableAskUser`.
 - [ ] Không cấp credential cho đích có thể gửi lại header; xem kỹ skill/plugin trước khi gắn.
@@ -296,5 +354,7 @@ flowchart LR
 - Cách ly: gVisor theo từng Session (đổi lại phải bật user namespace và PodSecurity `privileged`), NetworkPolicy chỉ cho router vào, egress mặc định chặn — nhưng lần bị chặn không có nhật ký và namespace là ranh giới chia sẻ credential.
 - Key không vào agent, nhưng đích có thể trả key ngược lại và đầu ra của Sandbox lưu bền.
 - Tool server cluster-admin là đường leo thang chính: thu hẹp ở server và bắt duyệt tool ghi.
+- `trusted-proxy` không kiểm chữ ký token (chỉ kiểm hạn): chỉ an toàn khi không ai đi vòng qua cổng đăng nhập; đổi chế độ xác thực làm Session cũ mất chủ.
+- Namespace tách được resource (RBAC), tham chiếu chéo (`allowedNamespaces`) và Secret (credential policy của Agent Substrate), nhưng không tách người gọi API.
 
 **Đọc tiếp:** [chương 11 — Vận hành](11-van-hanh.md).

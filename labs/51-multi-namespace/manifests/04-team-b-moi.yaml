@@ -1,0 +1,15 @@
+# Lab 51 — Agent tạo SAU khi controller chỉ theo dõi team-a: không ai xử lý, status trống.
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: team-b-moi
+  namespace: team-b
+spec:
+  template:
+    inline:
+      description: Agent ở namespace không được theo dõi
+      modelConfig:
+        name: team-b-mock
+      systemPrompt: You are not managed.
+  harnessRef:
+    name: team-b-harness

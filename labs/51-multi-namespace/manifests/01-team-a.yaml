@@ -1,0 +1,86 @@
+# Lab 51 — namespace team-a chạy được agent: WorkerPool + Harness riêng, ModelConfig và Secret (key GIẢ) riêng.
+# Worker cần SYS_ADMIN, NET_ADMIN, hostPath -> namespace phải gắn PodSecurity privileged (người dùng cho phép tạm,
+# xoá namespace khi dọn). ate.dev/api-access=true giống namespace kagent. Credential policy của Substrate thêm ở bước C.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-a
+  labels:
+    ate.dev/api-access: "true"
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: privileged
+    pod-security.kubernetes.io/audit: privileged
+    shared-models: allowed
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: team-a-worker
+  namespace: team-a
+---
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: team-a-pool
+  namespace: team-a
+  labels:
+    kagent.dev/worker-pool-name: team-a-pool
+    kagent.dev/worker-pool-namespace: team-a
+spec:
+  replicas: 1
+  sandboxClasses:
+    - name: gvisor
+      configRef:
+        name: gvisor-default
+  workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.0
+  template:
+    serviceAccountName: team-a-worker
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: team-a-harness
+  namespace: team-a
+spec:
+  kagent: {}
+  substrate:
+    workerPoolRef:
+      name: team-a-pool
+    snapshotPolicy:
+      location: s3://ate-snapshots/team-a/
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: team-a-mock-key
+  namespace: team-a
+stringData:
+  OPENAI_API_KEY: lab42-khong-phai-key-that
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: team-a-mock
+  namespace: team-a
+spec:
+  provider: OpenAI
+  model: mock-model-1
+  apiKeySecret: team-a-mock-key
+  apiKeySecretKey: OPENAI_API_KEY
+  openAI:
+    baseUrl: http://mock-llm.lab42.svc.cluster.local:8080/v1
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: team-a-agent
+  namespace: team-a
+spec:
+  template:
+    inline:
+      description: Agent của team-a, ModelConfig riêng của team-a
+      modelConfig:
+        name: team-a-mock
+      systemPrompt: You are the team-a assistant.
+  harnessRef:
+    name: team-a-harness

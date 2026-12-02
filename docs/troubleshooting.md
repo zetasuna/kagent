@@ -151,11 +151,38 @@ kubectl -n kagent describe workerpool kagent-default   # WorkerPool và sức ch
 - **Nguyên nhân:** Harness đặt trong `spec.env` một biến mà kagent dành cho trust bundle của egress gateway (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `SSL_CERT_DIR`, `AWS_CA_BUNDLE`…).
 - **Cách sửa:** bỏ biến đó khỏi Harness — `agents/agent-harness#environment-variables-on-an-actor`.
 
-### Agent `ResolvedRefs=False` với `resolve Harness "<ns>/<ten>": not found` hoặc `WorkerPool "<ns>/<ten>" not found` (✅ lab 12)
+### Agent `ResolvedRefs=False` với `resolve Harness "<ns>/<ten>": not found` hoặc `WorkerPool "<ns>/<ten>" not found` (✅ lab 12, 51)
 
 - **Nghĩa là gì:** Agent gọi tên một Harness hoặc WorkerPool không có trong cùng namespace.
-- **Nguyên nhân:** `harnessRef` chỉ có `name`, luôn tìm trong namespace của Agent; Harness trỏ WorkerPool không tồn tại (reason `WorkerPoolNotFound`). Mỗi lần chỉ báo lỗi đầu tiên.
-- **Cách sửa:** tạo Harness trong cùng namespace với Agent; sửa `substrate.workerPoolRef`.
+- **Nguyên nhân:** `harnessRef` chỉ có `name`, luôn tìm trong namespace của Agent; Harness trỏ WorkerPool không tồn tại (reason `WorkerPoolNotFound`) — `workerPoolRef` cũng chỉ tìm trong namespace của Harness, nên namespace mới không mượn được `kagent-default` của namespace `kagent`. Mỗi lần chỉ báo lỗi đầu tiên.
+- **Cách sửa:** tạo Harness trong cùng namespace với Agent; sửa `substrate.workerPoolRef`. Namespace mới chạy agent cần WorkerPool riêng (namespace gắn PodSecurity `privileged`) và credential policy — [chương 10](10-bao-mat.md#nhieu-doi), [lab 51](../labs/51-multi-namespace/) bước B, D.
+
+### Agent `Ready` nhưng mọi lượt hỏi lỗi `403 Forbidden`; log `credential request denied: atespace not permitted for namespace` (✅ lab 51, 2026-12-01)
+
+- **Nghĩa là gì:** Agent Substrate không cho agent của namespace này lấy API key trong Secret — kể cả Secret của chính namespace đó.
+- **Triệu chứng:** ModelConfig kiểu OpenAI: `llm error response (code STREAM_ERROR): "OpenAI API error: 403 Forbidden"`, `TASK_STATE_FAILED`; Agent vẫn `Ready=True`. Hay gặp ở namespace mới, hoặc khi mượn ModelConfig của namespace khác.
+- **Nguyên nhân:** `credentialProvider.namespacePolicies` (values của chart substrate) không có mục cho atespace (= namespace của Agent) với namespace chứa Secret.
+- **Chẩn đoán:** `kubectl -n ate-system logs deploy/k8s-credential-provider --since=5m | grep 'credential request denied'` — dòng log ghi `atespace` và `namespace` bị từ chối.
+- **Cách sửa:** thêm mục vào `credentialProvider.namespacePolicies` rồi `helm upgrade substrate … --reuse-values -f <file>` (~4 s). Danh sách **thay thế toàn bộ**: chép lại các mục cũ, sót là namespace khác bị `403`. Agent qua agentgateway có thể lỗi `403` vì lý do khác (mục agentgateway ở phần Giao diện và API) — [chương 04](04-model-va-provider.md#chia-se), [lab 51](../labs/51-multi-namespace/) bước B, C, E.
+
+### Agent `ResolvedRefs=False … reference from namespace "<ns>" denied by allowedNamespaces` (✅ lab 51, 2026-12-01)
+
+- **Nghĩa là gì:** Agent mượn ModelConfig hoặc RemoteMCPServer của namespace khác, nhưng bên cho mượn chưa cho phép namespace của Agent.
+- **Triệu chứng:** `resolve ModelConfig "kagent/<tên>": reference from namespace "team-a" denied by allowedNamespaces` (hoặc `resolve RemoteMCPServer "kagent/kagent-tool-server": …`); Agent `Ready=False`.
+- **Cách sửa:** ModelConfig/RemoteMCPServer tự tạo: đặt `spec.allowedNamespaces` (`from: All`, hoặc `Selector` kèm `selector`); `kagent-tool-server` của chart: Helm value `kagent-tools.remoteMCPServer.allowedNamespaces`. Mượn ModelConfig còn cần credential policy (mục trên). Thu hẹp lại **không** cắt agent đang dùng: Session mới vẫn chạy bằng revision cũ — [chương 04](04-model-va-provider.md#chia-se), [lab 51](../labs/51-multi-namespace/) bước E.
+
+### Agent `ResolvedRefs=False … requires Namespace list/watch access` (✅ lab 51, 2026-12-01)
+
+- **Nghĩa là gì:** Controller bị giới hạn namespace (`global.watchNamespaces`) nên không được xem nhãn của namespace để xét `allowedNamespaces.from: Selector`.
+- **Triệu chứng:** `resolve ModelConfig "kagent/<tên>": observe source namespace "team-a" for allowedNamespaces.from=Selector: requires Namespace list/watch access …`.
+- **Cách sửa:** ClusterRole cho `list`, `watch` Namespace và ClusterRoleBinding cho ServiceAccount `kagent/kagent-controller` (mẫu: [`05-namespace-reader.yaml`](../labs/51-multi-namespace/manifests/05-namespace-reader.yaml)); có hiệu lực sau vài giây, không cần khởi động lại — [lab 51](../labs/51-multi-namespace/) bước F.
+
+### Agent mới tạo không có status nào (cột `READY` trống) (✅ lab 51, 2026-12-01)
+
+- **Nghĩa là gì:** Không controller nào xử lý Agent này.
+- **Nguyên nhân:** namespace của Agent không nằm trong `global.watchNamespaces` (Agent cũ ở namespace đó giữ nguyên status cuối, không ai cập nhật nữa); hoặc controller không chạy.
+- **Chẩn đoán:** `kubectl -n kagent get cm kagent-controller -o jsonpath='{.data.controller\.yaml}' | grep -A5 watchNamespaces`.
+- **Cách sửa:** thêm namespace vào `global.watchNamespaces` (Helm) — chart tạo Role cho controller và tool server trong namespace đó — [lab 51](../labs/51-multi-namespace/) bước F.
 
 ### Agent `ResolvedRefs=False` khi dùng prompt từ ConfigMap hoặc Go template (✅ lab 13)
 
@@ -321,3 +348,97 @@ kubectl -n kagent describe workerpool kagent-default   # WorkerPool và sức ch
 - **Nghĩa là gì:** Agent BYO nghe nhầm cổng (không phải 80); cổng 8081 vẫn trả lời "sẵn sàng" nên Agent trông vẫn khoẻ.
 - **Nguyên nhân:** image phục vụ A2A gRPC ở cổng khác 80 (hoặc chỉ JSON-RPC); probe `/readyz` ở 8081 vẫn trả lời nên Agent vẫn Ready. ✅ lab 32: lượt hỏi lỗi sau 30 s với `input was not accepted; retry after the session becomes available` — không nhắc cổng; cùng câu này cũng gặp khi pool không còn Worker (lab 35), nên phải xem cả cấu hình image lẫn WorkerPool.
 - **Cách sửa:** phục vụ `lf.a2a.v1.A2AService` qua gRPC ở `127.0.0.1:80` (helper Go: `Port: cmp.Or(runtime.Port, "80")`) — `agents/bring-your-own-agent#the-a2a-contract`, [lab 32](../labs/32-byo-agent/) bước F.
+
+### Xoá namespace xong, `kubectl ate get actor-template -A` vẫn còn ActorTemplate của atespace đó (✅ lab 51, 2026-12-01)
+
+- **Nghĩa là gì:** Agent Substrate dọn ActorTemplate của atespace đã xoá theo chu kỳ, không ngay lúc xoá namespace.
+- **Cách sửa:** không cần làm gì — lab 51: còn ở giây thứ 21, hết trước phút thứ 2 sau khi xoá namespace. Snapshot của atespace đó trong kho S3 có được dọn không thì chưa kiểm.
+
+## Giao diện và API
+
+### Gọi A2A bị từ chối `this version is not supported: requested "0.3", served "1.0"` (✅ lab 42, 2026-12-01)
+
+- **Nghĩa là gì:** Lời gọi A2A thiếu header báo phiên bản giao thức, nên controller coi là client đời cũ.
+- **Triệu chứng:** gRPC `Code: FailedPrecondition`; HTTP JSON-RPC `{"code":-32009,…}`. Gọi tên phương thức kiểu cũ `message/send` thì `-32601 method not found`.
+- **Nguyên nhân:** mọi lời gọi A2A tới kagent 1.0 phải có `A2A-Version: 1.0`; thư viện A2A tự gửi, lệnh tự ghép (grpcurl, curl) thì không.
+- **Cách sửa:** thêm `-H 'A2A-Version: 1.0'`; dùng tên phương thức A2A 1.0 (`SendMessage`, `GetTask`…) — `examples/a2a-agents#about-the-kagent-a2a-service`, [lab 42](../labs/42-a2a-grpc-api/).
+
+### Gửi tin vào Session báo `resource conflict` (✅ lab 42, 43, 2026-12-01)
+
+- **Nghĩa là gì:** Session đang chạy dở một lượt; mỗi Session chỉ chạy một lượt (task) một lúc.
+- **Triệu chứng:** A2A gRPC `FailedPrecondition` `resource conflict` (lý do `UNSUPPORTED_OPERATION`); MCP `invoke_agent` báo `resource conflict`; CLI `Error: invoke Session: resource conflict`; xoá Session lúc đó báo `session has an active task or checkpoint: resource conflict`.
+- **Nguyên nhân:** lượt trước chưa xong (thường gặp khi gửi với `returnImmediately` / extension tasks / `--push-url` rồi gửi tiếp ngay).
+- **Cách sửa:** chờ lượt trước xong (`GetTask`, `SubscribeToTask`, `tasks/get`), huỷ nó (`CancelTask`, `tasks/cancel`), hoặc dùng Session khác. Một lượt đang `INPUT_REQUIRED` thì **không** chặn tin mới — nhưng tin mới mở lượt khác và bỏ lại lượt đang chờ ([lab 43](../labs/43-kagent-mcp-server/)).
+
+### Tạo checkpoint báo `snapshot for the expected task is not ready` (✅ lab 30, 43, 2026-12-01)
+
+- **Nghĩa là gì:** Lượt vừa xong chưa kịp được ghi snapshot, nên chưa có gì để ghim.
+- **Nguyên nhân:** checkpoint ghim snapshot mà Actor ghi khi suspend sau lượt; gọi ngay sau lượt thì snapshot chưa xong.
+- **Cách sửa:** thử lại sau khoảng 1 giây (cùng `request_id` — gọi lặp là an toàn). Lỗi `conversation advanced beyond the expected task` thì khác: Session đã đi tiếp, hoặc bạn đưa ID `v1.…` của MCP tasks thay vì task ID của A2A — [lab 43](../labs/43-kagent-mcp-server/) (hàm `ck`).
+
+### Xoá checkpoint báo `Checkpoint not found` dù `get` vẫn thấy (✅ lab 43, 2026-12-01)
+
+- **Nghĩa là gì:** Còn một Session được fork từ checkpoint đó; kagent không cho xoá nhưng báo sai là "không tìm thấy".
+- **Triệu chứng:** MCP `delete_session_checkpoint` → `Checkpoint not found` (`kagent.dev/error-code: not_found`); gRPC `DeleteCheckpoint` → `NotFound`; `get_session_checkpoint` vẫn trả `CHECKPOINT_STATE_READY`.
+- **Cách sửa:** xoá các Session fork từ checkpoint trước, rồi xoá checkpoint. Phần Clean up của `examples/agents-via-mcp` không nhắc bước này — [lab 43](../labs/43-kagent-mcp-server/) bước F.
+
+### MCP `tasks/get` báo `-32021 tasks capability required but not declared by client` (✅ lab 43, 2026-12-01)
+
+- **Nghĩa là gì:** Server MCP của kagent không giữ trạng thái, nên mỗi request phải tự nói lại là client hỗ trợ tasks.
+- **Cách sửa:** lặp lại `"_meta": {"io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}}}` trong **mọi** request `tools/call`, `tasks/get`, `tasks/update`, `tasks/cancel` — [lab 43](../labs/43-kagent-mcp-server/) bước D.
+
+### Agent qua agentgateway: lượt lỗi `OpenAI API error: 403 Forbidden`, rồi mọi lượt sau cũng lỗi (✅ lab 44, 2026-12-01)
+
+- **Nghĩa là gì:** Prompt guard của gateway chặn một tin có thông tin cá nhân; tin đó nằm lại trong transcript nên mỗi lượt sau gửi lại và bị chặn tiếp.
+- **Triệu chứng:** `llm error response (code STREAM_ERROR): "OpenAI API error: 403 Forbidden"`, task `TASK_STATE_FAILED`; người dùng không thấy lý do (câu `rejection` của guard không tới agent). Agent có email trong system prompt hỏng ngay lượt đầu.
+- **Nguyên nhân:** guard `reject` xét system prompt, tin nhắn **và** kết quả tool (agentgateway 1.7.0 mặc định gồm `toolOutput`); transcript của Session chỉ thêm, không xoá lượt hỏng.
+- **Cách sửa:** đổi guard sang `mask` (Session hỏng chạy lại ngay), hoặc tạo Session mới; xem log gateway (`http.status=403 protocol=llm`) — `examples/agentgateway`, [lab 44](../labs/44-agentgateway/).
+
+### `kagent apply` báo `parse Agent manifest "…": … unknown field "…"` với file hợp lệ (✅ lab 41, 2026-12-01)
+
+- **Nghĩa là gì:** File là Harness/ModelConfig/… — `kagent apply` chỉ nhận Agent và AgentTemplate, nhưng thông báo lỗi không nói vậy.
+- **Cách sửa:** dùng `kubectl apply -f` cho mọi kiểu khác — [lab 41](../labs/41-cli-tui/) bước D.
+
+### CLI báo `unsupported output format "yaml": must be table or json` (✅ lab 41, 2026-12-01)
+
+- **Nghĩa là gì:** CLI 1.0.1 chỉ in được bảng hoặc JSON, dù phần kiểm cấu hình liệt kê cả `yaml`.
+- **Cách sửa:** `-o json` (cần YAML thì `kagent … -o json | yq -P`, hoặc `kubectl get … -o yaml` với resource Kubernetes) — [lab 41](../labs/41-cli-tui/) bước A.
+
+### Đăng ký callback báo `push URL must be an absolute HTTPS URL without credentials (HTTP requires push.allowHttp)` (✅ lab 42, 2026-12-01)
+
+- **Nghĩa là gì:** Mặc định kagent chỉ gọi ngược tới URL HTTPS công khai.
+- **Nguyên nhân:** `config.push.allowHttp=false`; URL trỏ địa chỉ nội bộ (`10.x`, `127.0.0.1`, Service trong cluster) **vẫn đăng ký được** nhưng bị chặn lúc giao — log controller: `push delivery attempt failed … resolves to a blocked address range`.
+- **Cách sửa:** dùng URL HTTPS công khai; muốn gọi webhook trong cluster thì bật **cả hai** `config.push.allowHttp=true` và `config.push.allowPrivateNetworks=true` (Service trong cluster là địa chỉ nội bộ) — `examples/a2a-agents#secure-callback-deliveries`, [lab 42](../labs/42-a2a-grpc-api/) bước J, O.
+
+### Bên nhận callback nhận cùng một callback nhiều lần (✅ lab 42, 2026-12-01)
+
+- **Nghĩa là gì:** kagent coi lần giao là hỏng và thử lại.
+- **Nguyên nhân:** bên nhận trả mã khác `2xx` — kể cả `302` (kagent không đi theo chuyển hướng) — hoặc trả lời chậm hơn `config.push.sendTimeout` (mặc định `5s`). Log controller: `push notification endpoint returned non-success status: …` hoặc `send push notification: Post "…": context deadline exceeded`.
+- **Cách sửa:** đăng ký đúng URL cuối (không chuyển hướng), trả `2xx` ngay rồi xử lý sau; vẫn phải chịu được giao lặp, lệch thứ tự (đọc lại bằng `GetTask`) — [lab 42](../labs/42-a2a-grpc-api/) bước O.
+
+### Phơi giao diện web bằng `ui.httpRoute` theo ví dụ docs nhưng không vào được (✅ lab 40 — render, 2026-12-01)
+
+- **Nghĩa là gì:** HTTPRoute được tạo nhưng không trỏ tới service nào.
+- **Nguyên nhân:** chart 1.0.1 để `ui.httpRoute.rules` rỗng theo mặc định; ví dụ của docs chỉ đặt `parentRefs` và `hostnames` → `spec.rules:` rỗng, không có `backendRefs`.
+- **Cách sửa:** khai ít nhất một rule, ví dụ `--set 'ui.httpRoute.rules[0].matches[0].path.type=PathPrefix' --set 'ui.httpRoute.rules[0].matches[0].path.value=/'` — chart tự điền backend `kagent-ui:8080` ([lab 40](../labs/40-ui/) bước H).
+
+### CLI `kagent -n <namespace> …` lỗi `services "kagent-controller" not found` (✅ lab 51, 2026-12-01)
+
+- **Nghĩa là gì:** Cổng 8083 trên máy bạn đang trống nên CLI tự mở port-forward — nhưng tìm Service `kagent-controller` trong namespace của `-n` thay vì `kagent`.
+- **Cách sửa:** giữ một port-forward cố định ở terminal riêng: `kubectl -n kagent port-forward svc/kagent-controller 8083:8083` — [lab 51](../labs/51-multi-namespace/) Chuẩn bị.
+
+### Ở `trusted-proxy`: CLI, giao diện hoặc grpcurl báo `Unauthenticated` · `invalid credentials` (✅ lab 50, 2026-12-01)
+
+- **Nghĩa là gì:** Controller đòi bearer token mà lời gọi không có (hoặc có hai).
+- **Nguyên nhân và cách sửa:**
+  - CLI `kagent`: không có chỗ khai token → không dùng được ở chế độ này; dùng giao diện qua cổng đăng nhập, hoặc chương trình tự gửi token.
+  - Giao diện web mở thẳng (không qua oauth2-proxy): gRPC-web không mang token → `Grpc-Status: 16`; mở qua oauth2-proxy.
+  - grpcurl: `-H` gửi header vào **cả** reflection lẫn lời gọi; nếu đã có `-reflect-header 'Authorization: …'` thì reflection nhận hai header `Authorization` → `failed to query for service descriptor … invalid credentials`. Dùng `-rpc-header` cho lời gọi, `-reflect-header` cho reflection.
+  - Token không có claim `userIdClaim` lẫn `sub` (ví dụ chỉ có `name`), hoặc đã hết hạn (`exp`), cũng bị từ chối.
+- **Nguồn:** [lab 50](../labs/50-auth-identity/) bước E, [chương 10](10-bao-mat.md#mat-phang-nguoi-dung).
+
+### Đổi `config.server.auth.mode` xong, Session cũ biến mất (✅ lab 50, 2026-12-01)
+
+- **Nghĩa là gì:** Session vẫn còn trong database, nhưng không ai còn là "người tạo" của nó nữa.
+- **Nguyên nhân:** người tạo được lưu kèm chế độ: `insecure` lưu nguyên chuỗi `X-User-Id`; `trusted-proxy` lưu `base64("trusted-proxy:").base64(danh tính)`; ServiceAccount lưu `base64("kubernetes:<authority>").base64(UID)`. Cùng một người ở hai chế độ là hai danh tính khác nhau.
+- **Cách sửa:** chọn chế độ từ đầu. Cần lấy lại: quay về `insecure` và khai `X-User-Id` bằng đúng mã mờ cũ (`ListSessions` với `allCreators: true` cho thấy `creator`), hoặc xoá Session theo người tạo — [lab 50](../labs/50-auth-identity/) bước E, G.

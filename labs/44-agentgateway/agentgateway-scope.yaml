@@ -1,0 +1,28 @@
+# Cấu hình agentgateway (chế độ độc lập, v1.7.0) cho lab 44 — bản chặn chỉ xét system prompt và tin nhắn:
+# ghi rõ scope (bỏ toolOutput) để so với phạm vi mặc định; còn lại giống agentgateway-reject.yaml.
+binds:
+- port: 8080
+  listeners:
+  - routes:
+    - name: mock
+      policies:
+        ai:
+          promptGuard:
+            request:
+            - scope:
+              - systemPrompt
+              - messages
+              regex:
+                action: reject
+                rules:
+                - builtin: email
+                - builtin: creditCard
+              rejection:
+                body: "The prompt contained personally identifiable information."
+                status: 403
+      backends:
+      - ai:
+          name: mock
+          provider:
+            openAI: {}
+          hostOverride: mock-llm.lab42.svc.cluster.local:8080

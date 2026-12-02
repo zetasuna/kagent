@@ -196,10 +196,12 @@ Tin nhắn trả lời phải khai địa chỉ extension **cả** trong mảng 
 - Phản hồi `SendMessage` của task `COMPLETED` có phần chữ **rỗng** — muốn đọc câu trả lời phải đọc lịch sử task.
 - **CLI `kagent` không bật extension:** nó in câu dừng rồi `Input required to continue this Session.`, task kẹt `INPUT_REQUIRED` — CLI không duyệt được. Công cụ làm được: grpcurl hoặc chương trình A2A tự viết. Giao diện web có mã xử lý HITL nhưng bảng hỗ trợ của docs không liệt kê.
 - `config.runtimeDefaults.builtinTools.disableAskUser` gỡ `ask_user` khỏi **mọi** agent (revision mới cho tất cả); `requireApproval` vẫn dừng như cũ.
+- **Qua MCP** (client khai extension `io.modelcontextprotocol/tasks`): lần dừng hiện thành một `elicitation/create` (trường `response`, `enum` theo lựa chọn); trả lời bằng `tasks/update` — `accept` chạy tiếp, `decline` thì agent nhận câu `The user declined the request.`. Client MCP **không** khai tasks: `invoke_agent` trả ngay câu hỏi với `TASK_STATE_INPUT_REQUIRED` nhưng không trả lời được; tin tiếp theo mở lượt mới và bỏ lại lượt đang chờ ([chương 12](12-api-va-giao-dien.md#mcp-server)).
+- Một lượt có gọi tool tính token của **mọi** lần gọi model trong lượt: hỏi lại một lần = hai lần gọi model (usage cộng cả hai).
 
 > **Docs nói khác:** docs nói khi không có gợi ý, câu dừng là `Approval is required for tool(s): <tool>`; thực tế là câu mặc định của ADK (bộ thư viện agent bên dưới): `Please approve or reject the tool call k8s_delete_resource() by responding with a FunctionResponse with an expected ToolConfirmation payload.` Docs cũng nói khi subagent xin duyệt, nội dung có khối `nested` (`subagent_name`, `tools`); thực tế **không có**.
 
-**Bằng chứng:** ✅ lab 24 — duyệt gắn với binding; Actor `ACTOR_STATE_SUSPENDED`, `WORKER POD <none>` khi chờ; thiếu header thì `hitl: null`; duyệt/từ chối/hỏi lại đều `COMPLETED`; phần chữ rỗng; CLI kẹt `INPUT_REQUIRED`; `disableAskUser`. ❌ lab 24 — câu dừng và khối `nested` khác docs. ❓ — giao diện web duyệt được không (để lab 40).
+**Bằng chứng:** ✅ lab 24 — duyệt gắn với binding; Actor `ACTOR_STATE_SUSPENDED`, `WORKER POD <none>` khi chờ; thiếu header thì `hitl: null`; duyệt/từ chối/hỏi lại đều `COMPLETED`; phần chữ rỗng; CLI kẹt `INPUT_REQUIRED`; `disableAskUser`. ❌ lab 24 — câu dừng và khối `nested` khác docs. ✅ lab 42 — cùng giao thức qua A2A với mock LLM (không tốn token), usage cộng 2 lần gọi; ✅ lab 43 — HITL qua MCP (elicitation, `accept`/`decline`, lời gọi chặn trả ngay câu hỏi). ❓ — giao diện web duyệt được không (lab 40 chưa chạy phần trình duyệt).
 
 **Kiểm chứng:** docs [`agents/human-in-the-loop`](../upstream/1.0.1/docs/agents/human-in-the-loop.md) · lab [24](../labs/24-human-in-the-loop/) bước A–I.
 

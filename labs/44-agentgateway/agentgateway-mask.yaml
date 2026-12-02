@@ -1,0 +1,22 @@
+# Cấu hình agentgateway (chế độ độc lập, v1.7.0) cho lab 44 — bản che (mask): nhận request kiểu OpenAI ở cổng 8080,
+# thay email và số thẻ tín dụng trong prompt bằng chuỗi che rồi mới chuyển tới mock LLM của lab 42.
+binds:
+- port: 8080
+  listeners:
+  - routes:
+    - name: mock
+      policies:
+        ai:
+          promptGuard:
+            request:
+            - regex:
+                action: mask
+                rules:
+                - builtin: email
+                - builtin: creditCard
+      backends:
+      - ai:
+          name: mock
+          provider:
+            openAI: {}
+          hostOverride: mock-llm.lab42.svc.cluster.local:8080
